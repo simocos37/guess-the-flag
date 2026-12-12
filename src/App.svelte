@@ -10,7 +10,7 @@
  import InstallApp from './InstallApp.svelte';
  type Lang='en'|'it';
  type Player={name:string;avatar:string;color:string};
- type Phase='setup'|'ready'|'play'|'handover'|'results'|'online';
+ type Phase='setup'|'ready'|'play'|'handover'|'results'|'online'|'tv';
  type History={date:string;players:Player[];scores:number[];length:Length;mode?:'solo'|'duel';format?:'choice'|'text'};
  const colors=['#ffc857','#75e7c7','#fa83a9','#a8a6ff','#78c8ff','#ff9d72'];
  const avatars=['🦊','🐸','🦁','🐙','🐧','🦖','👽','🐨','🤠','🐝','🦥','🐲'];
@@ -38,7 +38,7 @@
  $: wins=[rivalry.filter(h=>h.scores[0]>h.scores[1]).length,rivalry.filter(h=>h.scores[1]>h.scores[0]).length];
  function setMode(m:'solo'|'duel'){mode=m;save('mode',m)}
  function setFormat(f:'choice'|'text'){format=f;save('format',f)}
- let phase:Phase=new URL(location.href).searchParams.has('room')?'online':'setup', turn:0|1=0, index=0, match:[Question[],Question[]]=[[],[]], answers:[Answer[],Answer[]]=[[],[]];
+ let phase:Phase=new URL(location.href).searchParams.get('tv')==='1'?'tv':new URL(location.href).searchParams.has('room')?'online':'setup', turn:0|1=0, index=0, match:[Question[],Question[]]=[[],[]], answers:[Answer[],Answer[]]=[[],[]];
  let deadline=0, left=ROUND_MS, locked=false, chosen:string|null=null, reviewPlayer:0|1=0, selectedCountry:Country|null=null;
  let timer:ReturnType<typeof setInterval>|undefined, advance:ReturnType<typeof setTimeout>|undefined;
  let audio:AudioContext|undefined;
@@ -73,12 +73,13 @@
 </script>
 
 <header class="topbar"><button class="brand" onclick={quit} aria-label="Guess the Flag home"><img class="brand-logo" src={import.meta.env.BASE_URL+'favicon.svg'} alt=""/><span>guess<span class="brand-accent">the</span>flag<span class="brand-dot">.</span></span></button><div class="top-actions"><MusicControl {lang} bind:enabled={sound}/><div class="language" aria-label="Language"><button class:active={lang==='en'} onclick={()=>setLanguage('en')}>EN</button><button class:active={lang==='it'} onclick={()=>setLanguage('it')}>IT</button></div></div></header>
-<main>
+<main class:tv-layout={phase==='tv'}>
 {#if phase==='setup'}
  <section class="hero"><div><p class="eyebrow"><span class="live-dot"></span> {tr('THE LOCAL FLAG DUEL','IL DUELLO DI BANDIERE',lang)}</p><h1 bind:this={focusTarget} tabindex="-1">{tr('One planet.','Un pianeta.',lang)}<br/><span>{tr('Two big egos.','Due grandi ego.',lang)}</span></h1><p class="subtitle">{tr('The world is your playground. Your opponent is not your friend.','Il mondo è il tuo campo di gioco. Il tuo avversario non è tuo amico.',lang)}</p></div><div class="planet" aria-hidden="true"><div class="orbit"></div><span class="floating f1 fi fi-jp"></span><span class="floating f2 fi fi-br"></span><span class="floating f3 fi fi-za"></span><span class="globe">🌍<span class="mascot-eyes">• •</span></span><span class="planet-caption">{tr('NO PRESSURE.','NESSUNA PRESSIONE.',lang)}</span></div></section>
  <InstallApp {lang}/>
  <div class="play-modes" aria-label={tr('Play mode','Modalità di gioco',lang)}><button class:selected={mode==='duel'} aria-pressed={mode==='duel'} onclick={()=>setMode('duel')}>🛋️ <b>{tr('Couch duel','Duello locale',lang)}</b><small>{tr('Two players · one screen','Due giocatori · uno schermo',lang)}</small></button><button class:selected={mode==='solo'} aria-pressed={mode==='solo'} onclick={()=>setMode('solo')}>🧠 <b>{tr('Solo training','Allenamento solo',lang)}</b><small>{tr('Beat your own record','Batti il tuo record',lang)}</small></button></div>
  <button class="online-entry card" onclick={()=>move('online')}>🌐 <span><b>{tr('Online Duel','Duello online',lang)}</b><small>{tr('Two devices · one synchronized match','Due dispositivi · una sfida sincronizzata',lang)}</small></span> →</button>
+ <a class="online-entry card tv-entry" href="?tv=1">📺 <span><b>{tr('TV Party','TV Party',lang)}</b><small>{tr('Big screen · phones as controllers','Grande schermo · telefoni come controller',lang)}</small></span> →</a>
  <div class="section-title"><span>01</span><h2>{mode==='solo'?tr('Your alter ego','Il tuo alter ego',lang):tr('Meet your rivals','Scegli i rivali',lang)}</h2><small>{mode==='solo'?tr('Just you vs Earth','Tu contro la Terra',lang):tr('Same device · take turns','Stesso dispositivo · a turni',lang)}</small></div>
  <div class="players" class:solo={mode==='solo'}>{#each activePlayers as p,i}<section class="player card" style:--player={p.color}><div class="player-head"><div class="avatar">{p.avatar}</div><div class="name-field"><label for={'player'+i}>{tr('PLAYER','GIOCATORE',lang)} 0{i+1}</label><input id={'player'+i} value={p.name} maxlength="20" oninput={(e)=>profile(i,{name:e.currentTarget.value})}/></div></div><div class="avatar-picker" aria-label={tr('Choose avatar','Scegli avatar',lang)}>{#each avatars as avatar}<button class:selected={p.avatar===avatar} aria-pressed={p.avatar===avatar} aria-label={'Avatar '+avatar} onclick={()=>profile(i,{avatar})}>{avatar}</button>{/each}</div><div class="swatches">{#each colors as color,j}<button style:--swatch={color} class:selected={p.color===color} aria-label={tr('Color ','Colore ',lang)+(j+1)} aria-pressed={p.color===color} onclick={()=>profile(i,{color})}></button>{/each}</div></section>{/each}</div>
  <div class="section-title"><span>02</span><h2>{tr('Pick your battle','Scegli la sfida',lang)}</h2><small>15s / {tr('flag','bandiera',lang)}</small></div>
@@ -88,6 +89,8 @@
  <button class="primary start" onclick={newMatch}>{tr('Let the flag wars begin','Che la sfida abbia inizio',lang)} <span>→</span></button>
  <p class="fineprint">{tr('Equal difficulty. Different flags. No cheating (we see you).','Stessa difficoltà. Bandiere diverse. Vietato barare (ti vediamo).',lang)}</p>
  {#if history.length}<details class="history card"><summary>{tr('Previous battles','Sfide precedenti',lang)} <span>{history.length}</span></summary>{#each history.slice(0,5) as h}<div class="history-row"><span>{h.players[0].avatar} {h.players[0].name}{#if h.players[1]} vs {h.players[1].name} {h.players[1].avatar}{:else} · {tr('Solo','Solo',lang)}{/if}</span><b>{h.scores.join(' : ')} / {h.length}</b></div>{/each}</details>{/if}
+{:else if phase==='tv'}
+ <OnlineDuel {lang} {length} {format} display={true} onExit={()=>move('setup')}/>
 {:else if phase==='online'}
  <OnlineDuel {lang} name={players[0].name} avatar={players[0].avatar} {length} {format} onExit={()=>move('setup')}/>
 {:else if phase==='ready'||phase==='handover'}

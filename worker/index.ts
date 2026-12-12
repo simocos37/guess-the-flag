@@ -5,7 +5,7 @@ import type { Length, Question } from '../src/game';
 type Format='choice'|'text';
 type Player={id:string;name:string;avatar:string;ready:boolean;score:number};
 type Pick={code:string|null;elapsed:number};
-type RoomState={code:string;players:Player[];length:Length;format:Format;phase:'lobby'|'round'|'reveal'|'finished';questions:Question[];index:number;deadline:number;picks:Record<string,Pick>;history:{code:string;options:string[];picks:Record<string,Pick>}[];expires:number};
+type RoomState={code:string;displayToken?:string;players:Player[];length:Length;format:Format;phase:'lobby'|'round'|'reveal'|'finished';questions:Question[];index:number;deadline:number;picks:Record<string,Pick>;history:{code:string;options:string[];picks:Record<string,Pick>}[];expires:number};
 type Env={ROOMS:DurableObjectNamespace<Room>};
 const TTL=30*60_000, REVEAL=3500;
 const avatars=['🦊','🐸','🦁','🐙','🐧','🦖','👽','🐨','🤠','🐝','🦥','🐲'];
@@ -44,7 +44,7 @@ export class Room extends DurableObject<Env>{
   const s=this.state!,q=s.questions[s.index];const reveal=s.phase==='reveal'||s.phase==='finished';
   return {type:'state',code:s.code,you:s.players.findIndex(p=>p.id===id),players:s.players.map((p,i)=>({name:p.name,avatar:p.avatar,ready:p.ready,score:p.score,answered:!!s.picks[p.id],online:this.ctx.getWebSockets(p.id).length>0})),length:s.length,format:s.format,phase:s.phase,index:s.index,deadline:s.deadline,serverNow:Date.now(),question:q?{code:q.country.code,options:s.format==='choice'?q.options.map(c=>c.code):[],level:q.country.level}:null,yourPick:s.picks[id]??null,round:reveal&&q?{correct:q.country.code,picks:s.players.map(p=>s.picks[p.id]??null)}:null,history:s.phase==='finished'?s.history.map(h=>({code:h.code,options:h.options,picks:s.players.map(p=>h.picks[p.id]??null)})):[]};
  }
- private broadcast(){for(const ws of this.ctx.getWebSockets()){const id=ws.deserializeAttachment() as string;if(!this.state?.players.some(p=>p.id===id))continue;try{ws.send(JSON.stringify(this.snapshot(id)))}catch{}}}
+ private broadcast(){for(const ws of this.ctx.getWebSockets()){const id=ws.deserializeAttachment() as string;if(!this.state||(id!==this.state.displayToken&&!this.state.players.some(p=>p.id===id)))continue;try{ws.send(JSON.stringify(this.snapshot(id)))}catch{}}}
  private async progress(){const s=this.state;if(!s)return;const now=Date.now();if(now>=s.expires){for(const ws of this.ctx.getWebSockets())try{ws.close(1000,'Room expired')}catch{};this.state=undefined;await this.ctx.storage.deleteAll();await this.ctx.storage.deleteAlarm();return}
  if(s.phase==='round'&&(now>=s.deadline||s.players.every(p=>s.picks[p.id]))){const q=s.questions[s.index];for(const p of s.players){s.picks[p.id]??={code:null,elapsed:ROUND_MS};if(s.picks[p.id].code===q.country.code)p.score++}s.history.push({code:q.country.code,options:q.options.map(c=>c.code),picks:{...s.picks}});s.phase='reveal';s.deadline=now+REVEAL;await this.commit()}
  else if(s.phase==='reveal'&&now>=s.deadline){if(s.index+1>=s.length){s.phase='finished';s.deadline=0}else{s.index++;s.picks={};s.phase='round';s.deadline=now+ROUND_MS}await this.commit()}
@@ -56,7 +56,7 @@ export class Room extends DurableObject<Env>{
    if(this.state)return json({error:'Collision'},409);
    let data:any;try{data=await request.json()}catch{return json({error:'Invalid request'},400)}
    const length=data?.length;if(![5,10,20].includes(length)||!['choice','text'].includes(data?.format))return json({error:'Invalid settings'},400);
-   const id=crypto.randomUUID();this.state={code:request.headers.get('X-Room-Code')!,players:[{id,...profile(data),ready:false,score:0}],length,format:data.format,phase:'lobby',questions:[],index:0,deadline:0,picks:{},history:[],expires:Date.now()+TTL};await this.commit();return json({code:this.state.code,token:id},201);
+   const id=crypto.randomUUID(),display=data.display===true;this.state={code:request.headers.get('X-Room-Code')!,displayToken:display?id:undefined,players:display?[]:[{id,...profile(data),ready:false,score:0}],length,format:data.format,phase:'lobby',questions:[],index:0,deadline:0,picks:{},history:[],expires:Date.now()+TTL};await this.commit();return json({code:this.state.code,token:id},201);
   }
   const s=this.state;if(!s)return json({error:'Room not found or expired'},404);
   if(u.pathname.endsWith('/join')){
@@ -65,7 +65,7 @@ export class Room extends DurableObject<Env>{
    if(s!==this.state||s.phase!=='lobby'||s.players.length>=4)return json({error:'Room is full or already started'},409);
    const id=crypto.randomUUID();s.players.push({id,...profile(data),ready:false,score:0});await this.commit();return json({code:s.code,token:id});
   }
-  const token=u.searchParams.get('token')??'';if(!s.players.some(p=>p.id===token))return json({error:'Invalid session'},401);
+  const token=u.searchParams.get('token')??'';if(!token||(token!==s.displayToken&&!s.players.some(p=>p.id===token)))return json({error:'Invalid session'},401);
   for(const old of this.ctx.getWebSockets(token))try{old.close(1000,'Reconnected')}catch{}
   const pair=new WebSocketPair();this.ctx.acceptWebSocket(pair[1],[token]);pair[1].serializeAttachment(token);this.broadcast();return new Response(null,{status:101,webSocket:pair[0]});
  }
