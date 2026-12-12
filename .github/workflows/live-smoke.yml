@@ -1,0 +1,57 @@
+name: Production multiplayer smoke test
+on:
+  push:
+    branches: [verification/live-multiplayer]
+    paths: [.github/workflows/live-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - name: Check public website and Worker
+        run: |
+          curl --retry 3 --fail --show-error --silent https://guess-the-flag-rooms.simocos37.workers.dev/health
+          curl --retry 3 --fail --show-error --silent https://simocos37.github.io/guess-the-flag/online-config.json | tee /tmp/online-config.json
+          node -e "if(require('/tmp/online-config.json').api!=='https://guess-the-flag-rooms.simocos37.workers.dev') process.exit(1)"
+      - name: Test production with two isolated browser sessions
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+          const browser=await chromium.launch();
+          const site='https://simocos37.github.io/guess-the-flag/';
+          try {
+            const a=await browser.newContext(),b=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+            const host=await a.newPage(),guest=await b.newPage();
+            await host.goto(site); await host.locator('#player0').fill('QA Host'); await host.getByRole('button',{name:/Quickie/}).click(); await host.getByRole('button',{name:/Online Duel/}).click();
+            await host.getByRole('button',{name:/Create private room/}).click(); await host.locator('.room-code').waitFor();
+            const code=await host.locator('.room-code').innerText(); assert.match(code,/^[A-Z2-9]{8}$/);
+            await host.locator('.qr-code').waitFor();
+            await guest.goto(site+'?room='+code); await guest.getByRole('button',{name:'Join room'}).click(); await guest.locator('.room-code').waitFor();
+            assert.equal(await guest.locator('.room-code').innerText(),code);
+            await host.getByRole('button',{name:'I’m ready!'}).click();await guest.getByRole('button',{name:'I’m ready!'}).click();await host.getByRole('button',{name:'Start duel'}).click();
+            for(let i=0;i<5;i++){
+              await host.waitForFunction(i=>document.querySelector('.timer-label')?.textContent?.includes('FLAG '+(i+1)+'/5'),i);
+              await guest.waitForFunction(i=>document.querySelector('.timer-label')?.textContent?.includes('FLAG '+(i+1)+'/5'),i);
+              const flag=await host.locator('.flag-stage .flag').getAttribute('class');
+              assert.equal(await guest.locator('.flag-stage .flag').getAttribute('class'),flag);
+              if(i===1){await guest.reload();await guest.locator('.flag-stage .flag').waitFor();assert.equal(await guest.locator('.flag-stage .flag').getAttribute('class'),flag);console.log('Guest reconnected during round');}
+              await host.locator('.option').first().click();assert.equal(await host.locator('.option').first().isDisabled(),true);
+              await guest.locator('.option').first().click();
+              await host.waitForFunction(()=>document.querySelectorAll('.online-rivals').length===2);
+              console.log('Round '+(i+1)+': matching flag and both answers revealed');
+            }
+            await host.locator('.result-hero').waitFor();await guest.locator('.result-hero').waitFor();
+            assert.equal(await guest.locator('.review-list button').count(),5);
+            assert.equal(await host.locator('.result-hero h1').innerText(),await guest.locator('.result-hero h1').innerText());
+            await host.getByRole('button',{name:/Demand revenge/}).click();await guest.locator('.room-code').waitFor();assert.equal(await guest.locator('.room-code').innerText(),code);
+            console.log('PASS: production room creation, joining, synchronization, reconnect, results, review and rematch');
+          }finally{await browser.close()}
+          JS
