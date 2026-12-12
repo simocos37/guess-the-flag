@@ -23,6 +23,8 @@ test('complete a two-player match, map review, rematch and reload',async({page})
  }
  expect(new Set(codes).size).toBe(10);
  await expect(page.locator('.result-hero')).toBeVisible();
+ await expect(page.locator('.podium-place')).toHaveCount(2);
+ await expect(page.locator('.award-card')).toHaveCount(2);
  await expect(page.locator('.review-list button')).toHaveCount(5);
  await page.locator('.review-tabs button').nth(1).click();
  await page.locator('.review-list button').nth(1).click();
@@ -77,6 +79,8 @@ test('solo typing, aliases, streak, personal best, atlas controls and persistenc
  }
  await expect(page.getByRole('heading',{name:'New personal best!'})).toBeVisible();
  await expect(page.locator('.score-card')).toHaveCount(1);
+ await expect(page.locator('.podium-place')).toHaveCount(1);
+ await expect(page.locator('.award-card')).toContainText('Swallowed an atlas');
  await expect(page.locator('.big-score')).toContainText('4');
  await expect(page.locator('.review-list')).toContainText('Not a country');
  await expect(page.locator('.geo-facts')).toContainText('Capital');
@@ -99,4 +103,24 @@ test('wrong multiple-choice answer compares locations',async({page})=>{
  }
  const wrong=page.locator('.review-list button').filter({hasText:'You chose:'}).first();
  await expect(wrong).toBeVisible();await wrong.click();await expect(page.locator('.map .wrong-marker.marker')).toBeVisible();
+});
+
+test('favicon and private audio loop controls',async({page})=>{
+ await page.goto('/');
+ const href=await page.locator('link[rel=icon]').getAttribute('href');
+ const resp=await page.request.get(new URL(href!,page.url()).href);
+ expect(resp.ok()).toBe(true);
+ await expect(page.locator('.brand-logo')).toBeVisible();
+ const n=8000,buf=Buffer.alloc(44+n*2);
+ buf.write('RIFF',0);buf.writeUInt32LE(buf.length-8,4);buf.write('WAVEfmt ',8);buf.writeUInt32LE(16,16);buf.writeUInt16LE(1,20);buf.writeUInt16LE(1,22);buf.writeUInt32LE(8000,24);buf.writeUInt32LE(16000,28);buf.writeUInt16LE(2,32);buf.writeUInt16LE(16,34);buf.write('data',36);buf.writeUInt32LE(n*2,40);
+ for(let i=0;i<n;i++)buf.writeInt16LE(Math.round(1000*Math.sin(i/8000*440*2*Math.PI)),44+i*2);
+ await page.getByLabel('Background music').click();
+ await page.locator('#music-file').setInputFiles({name:'test.wav',mimeType:'audio/wav',buffer:buf});
+ await expect(page.getByText('test.wav')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Pause',exact:true})).toBeVisible();
+ await expect.poll(()=>page.locator('audio').evaluate(a=>{const el=a as HTMLAudioElement;return el.loop&&!el.paused&&el.src.startsWith('blob:')})).toBe(true);
+ await page.getByRole('button',{name:'Pause',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Play loop'})).toBeVisible();
+ await page.getByRole('button',{name:'Remove',exact:true}).click();
+ await expect(page.getByText('test.wav')).toHaveCount(0);
 });
