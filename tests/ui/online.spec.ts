@@ -128,20 +128,61 @@ test('TV display is a read-only screen, not a player, and phones control synchro
   for(let i=0;i<5;i++){
    await expect(page.locator('.timer-label')).toContainText('FLAG '+(i+1)+'/5');
    await Promise.all(phones.map(p=>expect(p.locator('.timer-label')).toContainText('FLAG '+(i+1)+'/5')));
-   const flag=await phones[0].locator('.flag-stage .flag').getAttribute('class');
+   await Promise.all(phones.map(p=>expect(p.locator('.flag-stage .flag')).toHaveCount(0)));
+   await expect(phones[0].getByRole('status')).toContainText('Look at the TV!');
+   const flag=await page.locator('.tv-flag').getAttribute('class');
    const code=flag!.match(/fi-([a-z]{2})\b/)![1];
    const country=countries.find(c=>c.code===code.toUpperCase())!;
    await expect(page.locator('.tv-flag')).toHaveClass(new RegExp('fi-'+code+'\\b'));
    if(i===1){await page.reload();await expect(page.locator('.tv-flag')).toHaveClass(new RegExp('fi-'+code+'\\b'))}
    await expect(page.getByRole('textbox',{name:'Country name'})).toHaveCount(0);
    await phones[0].getByRole('textbox',{name:'Country name'}).fill(countryName(country,'en'));await phones[0].getByRole('button',{name:'Lock in'}).click();
+   await expect(phones[0].getByRole('status')).toContainText('Answer locked in!');
+   await expect(page.locator('.tv-scoreboard .tv-locked')).toHaveCount(1);
    await expect(page.locator('.tv-scoreboard')).toContainText('Locked in');
    await phones[1].getByRole('textbox',{name:'Country name'}).fill(i===4?'Not a country':countryName(country,'it'));await phones[1].getByRole('button',{name:'Lock in'}).click();
    await expect(page.locator('.tv-flag-stage h2')).toHaveText(countryName(country,'en'));
+   await expect(page.locator('.tv-scoreboard .tv-correct')).toHaveCount(i===4?1:2);
+   await expect(page.locator('.tv-scoreboard .tv-wrong')).toHaveCount(i===4?1:0);
+   await expect(phones[0].getByRole('status')).toContainText('Correct!');
   }
   await expect(page.locator('.result-hero h1')).toHaveText('Host wins!',{timeout:10000});
   await expect(page.locator('.podium-place')).toHaveCount(2);
+  await expect(phones[0].locator('.review-list .fi')).toHaveCount(0);
   await expect(page.locator('.podium-place').first()).toContainText('5/5');
   await phones[0].getByRole('button',{name:/Demand revenge/}).click();await expect(page.getByText('2/4 players joined')).toBeVisible();
+ }finally{await Promise.all(contexts.map(c=>c.close()))}
+});
+
+test('TV choice controllers hide flags and highlight a locked pick until the TV reveal',async({browser,page})=>{
+ const contexts=[];
+ try{
+  await page.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
+  await page.goto('/?tv=1');
+  await page.getByRole('group',{name:'Number of flags'}).getByRole('button',{name:'5',exact:true}).click();
+  await page.getByRole('button',{name:/Create TV room/}).click();
+  const link=await page.getByRole('textbox',{name:'Invitation link'}).inputValue();
+  const phones=[];
+  for(const name of ['Choice Host','Choice Guest']){
+   const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});contexts.push(ctx);
+   const p=await ctx.newPage();await p.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
+   await p.goto(link);await p.locator('#online-name').fill(name);await p.getByRole('button',{name:'Join room'}).click();await expect(p.locator('.room-code')).toBeVisible();phones.push(p);
+  }
+  await Promise.all(phones.map(p=>p.getByRole('button',{name:'I’m ready!'}).click()));
+  await phones[0].getByRole('button',{name:'Start duel'}).click();
+  await expect(page.locator('.tv-flag')).toBeVisible();
+  for(const p of phones){await expect(p.locator('.flag-stage .flag')).toHaveCount(0);await expect(p.locator('.tv-controller-options .option')).toHaveCount(4)}
+  const choice=phones[0].locator('.tv-controller-options .option').first();
+  await choice.click();
+  await expect(choice).toHaveClass(/controller-picked/);await expect(choice).toHaveAttribute('aria-pressed','true');await expect(choice).toBeDisabled();
+  await expect(phones[0].getByRole('status')).toContainText('Answer locked in!');
+  await expect(page.locator('.tv-scoreboard .tv-locked')).toHaveCount(1);
+  await expect(page.locator('.tv-scoreboard .tv-correct, .tv-scoreboard .tv-wrong')).toHaveCount(0);
+  await phones[1].locator('.tv-controller-options .option').first().click();
+  await expect(page.locator('.tv-scoreboard .tv-correct, .tv-scoreboard .tv-wrong')).toHaveCount(2);
+  await expect(phones[0].getByRole('status')).toContainText('Correct answer:');
+  await expect(phones[0].locator('.timer-label')).toContainText('FLAG 2/5',{timeout:10000});
+  await expect(phones[0].locator('.controller-picked')).toHaveCount(0);
+  await expect(page.locator('.tv-scoreboard .tv-locked')).toHaveCount(0);
  }finally{await Promise.all(contexts.map(c=>c.close()))}
 });
