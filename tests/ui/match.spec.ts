@@ -112,7 +112,7 @@ test('favicon and approved default music starts on interaction and persists cont
  await expect(page.locator('.brand-logo')).toBeVisible();
  const mp3=await page.request.get(new URL('soundtrack.mp3',page.url()).href);
  expect(mp3.ok()).toBe(true);
- expect((await mp3.body()).length).toBe(286892);
+ expect((await mp3.body()).length).toBe(573740);
  await page.getByRole('button',{name:/Quickie/}).click();
  await expect.poll(()=>page.locator('audio').evaluate(a=>{const el=a as HTMLAudioElement;return el.loop&&!el.paused&&el.currentSrc.endsWith('/soundtrack.mp3')})).toBe(true);
  await page.getByLabel('Background music').click();
