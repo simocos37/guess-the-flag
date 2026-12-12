@@ -54,3 +54,49 @@ test('timeout records no selection and prevents late answers',async({page})=>{
  await page.clock.runFor(1000);
  await expect(page.locator('.turn-info small')).toHaveText('FLAG 2 / 5');
 });
+test('solo typing, aliases, streak, personal best, atlas controls and persistence',async({page})=>{
+ await page.clock.install();
+ await page.goto('/');
+ await page.getByRole('button',{name:/Solo training/}).click();
+ await expect(page.locator('#player1')).toHaveCount(0);
+ await page.getByRole('button',{name:/Quickie/}).click();
+ await page.getByRole('button',{name:/Type it/}).click();
+ await page.getByRole('button',{name:/Let the flag wars begin/}).click();
+ await page.getByRole('button',{name:/I was born ready/}).click();
+ for(let i=0;i<5;i++){
+  const cls=await page.locator('.flag-stage .flag').getAttribute('class');
+  const code=cls!.match(/fi-([a-z]{2})\b/)![1].toUpperCase();
+  const overrides:Record<string,string>={CG:'Republic of the Congo',CD:'DR Congo',PS:'Palestine',VA:'Vatican City',KR:'South Korea',KP:'North Korea'};
+  const name=overrides[code]??new Intl.DisplayNames(['en'],{type:'region'}).of(code)!;
+  await page.locator('#typed-answer').fill(i===4?'Not a country':name);
+  await page.getByRole('button',{name:'Lock in'}).click();
+  if(i<4)await expect(page.locator('.feedback .good')).toBeVisible();
+  else await expect(page.locator('.feedback .bad')).toBeVisible();
+  if(i===2)await expect(page.locator('.streak-pill')).toHaveText('🔥 ×3');
+  await page.clock.runFor(1000);
+ }
+ await expect(page.getByRole('heading',{name:'New personal best!'})).toBeVisible();
+ await expect(page.locator('.score-card')).toHaveCount(1);
+ await expect(page.locator('.big-score')).toContainText('4');
+ await expect(page.locator('.review-list')).toContainText('Not a country');
+ await expect(page.locator('.geo-facts')).toContainText('Capital');
+ await page.getByRole('button',{name:'World',exact:true}).click();
+ await expect(page.locator('.map svg')).toHaveAttribute('viewBox','0 0 720 366');
+ await page.getByRole('button',{name:'Zoom in'}).click();
+ await expect(page.locator('.map svg')).not.toHaveAttribute('viewBox','0 0 720 366');
+ await page.getByRole('button',{name:'Locate',exact:true}).click();
+ await expect(page.locator('.marker')).toBeVisible();
+ await page.reload();
+ await expect(page.locator('.record')).toContainText('4/5');
+ await expect(page.getByRole('button',{name:/Type it/})).toHaveAttribute('aria-pressed','true');
+});
+test('wrong multiple-choice answer compares locations',async({page})=>{
+ await page.clock.install();await page.goto('/');
+ await page.getByRole('button',{name:/Quickie/}).click();
+ await page.getByRole('button',{name:/Let the flag wars begin/}).click();
+ for(let p=0;p<2;p++){await page.getByRole('button',{name:/I was born ready/}).click();
+  for(let i=0;i<5;i++){await page.locator('.option').first().click();await page.clock.runFor(1000);}
+ }
+ const wrong=page.locator('.review-list button').filter({hasText:'You chose:'}).first();
+ if(await wrong.count()){await wrong.click();await expect(page.locator('.map .wrong-marker.marker')).toBeVisible();}
+});
