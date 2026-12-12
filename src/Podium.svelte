@@ -21,10 +21,11 @@
 <section class="podium-section" aria-label={tr('Final podium and awards','Podio finale e premi',lang)}>
  <h2>{tr('The Hall of Flag Fame','La gloria delle bandiere',lang)}</h2>
  <div class="podium" class:single={ranked.length===1}>
- {#each ranked as e,i}
+ {#each ranked as e}
+ {@const rank=1+ranked.filter(p=>p.score>e.score).length}
  <article class="podium-place" class:champion={e.score===best}>
- <span class="podium-medal" aria-hidden="true">{e.score===best?'🥇':i===1?'🥈':i===2?'🥉':'🏅'}</span><span class="podium-avatar">{e.avatar}</span><b>{e.name}</b><strong>{e.score}<small>/{length}</small></strong>
- <div class="podium-plinth">{e.score===best?'1':i+1}</div>
+ <span class="podium-medal" aria-hidden="true">{rank===1?'🥇':rank===2?'🥈':rank===3?'🥉':'🏅'}</span><span class="podium-avatar">{e.avatar}</span><b>{e.name}</b><strong>{e.score}<small>/{length}</small></strong>
+ <div class="podium-plinth">{rank}</div>
  </article>
  {/each}
  </div>

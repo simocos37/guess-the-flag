@@ -28,3 +28,45 @@ test('two independent devices create, join, synchronize, reconnect and finish',a
  await page.getByRole('button',{name:/Demand revenge/}).click();await expect(guest.locator('.room-code')).toHaveText(code);
  await guestContext.close();
 });
+
+test('four phones share rounds, reject fifth player, reveal only after all answer and rank everyone',async({browser,page,baseURL})=>{
+ const contexts=[];const pages=[page];
+ try{
+  await page.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
+  await page.goto('/');await page.locator('#player0').fill('Host');await page.getByRole('button',{name:/Quickie/}).click();await page.getByRole('button',{name:/Online Duel/}).click();
+  await page.getByRole('button',{name:/Create private room/}).click();await expect(page.locator('.room-code')).toBeVisible();
+  const code=await page.locator('.room-code').innerText();
+  for(let i=1;i<=4;i++){
+   const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});contexts.push(ctx);const p=await ctx.newPage();
+   await p.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
+   await p.goto(baseURL!+'/?room='+code);await p.locator('#online-name').fill('Player '+(i+1));await p.getByRole('button',{name:'Join room'}).click();
+   if(i===4){await expect(p.getByRole('alert')).toContainText('Room is full');break}
+   await expect(p.locator('.room-code')).toHaveText(code);pages.push(p);
+  }
+  await expect(page.locator('.room-capacity')).toContainText('4/4');
+  await Promise.all(pages.map(p=>p.getByRole('button',{name:'I’m ready!'}).click()));
+  await page.getByRole('button',{name:'Start duel'}).click();
+  for(let i=0;i<5;i++){
+   await Promise.all(pages.map(p=>expect(p.locator('.timer-label')).toContainText('FLAG '+(i+1)+'/5')));
+   const flag=await page.locator('.flag-stage .flag').getAttribute('class');
+   await Promise.all(pages.map(p=>expect(p.locator('.flag-stage .flag')).toHaveAttribute('class',flag!)));
+   if(i===1){await pages[3].reload();await expect(pages[3].locator('.flag-stage .flag')).toHaveAttribute('class',flag!);}
+   const code=flag!.match(/fi-([a-z]{2})\b/)![1].toUpperCase();
+   const overrides:Record<string,string>={CG:'Republic of the Congo',CD:'DR Congo',PS:'Palestine',VA:'Vatican City',KR:'South Korea',KP:'North Korea'};
+   const name=overrides[code]??new Intl.DisplayNames(['en'],{type:'region'}).of(code)!;
+   for(let j=0;j<3;j++){const opts=pages[j].locator('.option');const texts=await opts.allTextContents();const wrong=texts.findIndex(t=>!t.endsWith(name));await opts.nth(wrong).click();}
+   await expect(page.locator('.option').first()).toBeDisabled();await expect(pages[3].locator('.option').first()).toBeEnabled();
+   await expect(page.locator('.online-rivals')).toHaveCount(1);
+   await pages[3].locator('.option').filter({hasText:name}).click();
+   await expect(page.locator('.online-rivals')).toHaveCount(2);
+  }
+  for(const p of pages){
+   await expect(p.locator('.result-hero h1')).toHaveText('Player 4 wins!',{timeout:10000});
+   await expect(p.locator('.podium-place')).toHaveCount(4);await expect(p.locator('.award-card')).toHaveCount(4);
+   await expect(p.locator('.podium-place').first()).toContainText('Player 4');
+   await expect(p.locator('.podium-place').first()).toContainText('5/5');
+   await expect(p.locator('.podium-plinth')).toHaveText(['1','2','2','2']);
+  }
+  await page.getByRole('button',{name:/Demand revenge/}).click();await expect(pages[3].locator('.room-capacity')).toContainText('4/4');
+ }finally{await Promise.all(contexts.map(c=>c.close()))}
+});
