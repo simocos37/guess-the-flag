@@ -55,10 +55,10 @@ test('four phones share rounds, reject fifth player, reveal only after all answe
    const code=flag!.match(/fi-([a-z]{2})\b/)![1].toUpperCase();
    const overrides:Record<string,string>={CG:'Republic of the Congo',CD:'DR Congo',PS:'Palestine',VA:'Vatican City',KR:'South Korea',KP:'North Korea'};
    const name=overrides[code]??new Intl.DisplayNames(['en'],{type:'region'}).of(code)!;
-   for(let j=0;j<3;j++){const opts=pages[j].locator('.option');const texts=await opts.allTextContents();const wrong=texts.findIndex(t=>!t.endsWith(name));await opts.nth(wrong).click();}
+   for(let j=0;j<3;j++){const opts=pages[j].locator('.option');const texts=await opts.locator('span:last-child').allTextContents();const wrong=texts.findIndex(t=>t!==name);await opts.nth(wrong).click();}
    await expect(page.locator('.option').first()).toBeDisabled();await expect(pages[3].locator('.option').first()).toBeEnabled();
    await expect(page.locator('.online-rivals')).toHaveCount(1);
-   await pages[3].locator('.option').filter({hasText:name}).click();
+   await pages[3].locator('.option').filter({has:pages[3].getByText(name,{exact:true})}).click();
    await expect(page.locator('.online-rivals')).toHaveCount(2);
   }
   for(const p of pages){
