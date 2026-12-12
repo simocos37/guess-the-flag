@@ -1,0 +1,64 @@
+name: Family night production verification
+on:
+  push:
+    branches: [verification/family-night]
+    paths: [.github/workflows/family-night-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - name: Check approved audio on public site
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsS "https://simocos37.github.io/guess-the-flag/soundtrack.mp3?verify=$i" -o /tmp/theme.mp3 && echo "f4d4412f146d32fd9c915ac0957bf53f62247bd5abcf330d8957b97b84a54011  /tmp/theme.mp3" | sha256sum -c -; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Play a real four-player match on production
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+          const browser=await chromium.launch();
+          const site='https://simocos37.github.io/guess-the-flag/';
+          try {
+            const pages=[];
+            for(let i=0;i<5;i++){const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});pages.push(await ctx.newPage());}
+            const host=pages[0];
+            await host.goto(site);await host.locator('#player0').fill('QA Host');await host.getByRole('button',{name:/Quickie/}).click();
+            await host.waitForFunction(()=>{const a=document.querySelector('audio');return a&&a.loop&&!a.paused&&a.currentSrc.endsWith('/soundtrack.mp3')});
+            await host.getByLabel('Background music').click();await host.getByRole('button',{name:'Mute music'}).click();await host.waitForFunction(()=>document.querySelector('audio').paused);
+            await host.getByLabel('Background music').click();console.log('PASS default music starts and mutes');
+            await host.getByRole('button',{name:/Online Duel/}).click();await host.getByRole('button',{name:/Create private room/}).click();await host.locator('.room-code').waitFor();
+            const code=await host.locator('.room-code').innerText();await host.locator('.qr-code').waitFor();
+            for(let i=1;i<5;i++){
+              const p=pages[i];await p.goto(site+'?room='+code);await p.locator('#online-name').fill('QA Player '+(i+1));await p.getByRole('button',{name:'Join room'}).click();
+              if(i===4){await p.getByRole('alert').waitFor();assert.match(await p.getByRole('alert').innerText(),/Room is full/);break;}
+              await p.locator('.room-code').waitFor();assert.equal(await p.locator('.room-code').innerText(),code);
+            }
+            const group=pages.slice(0,4);await host.waitForFunction(()=>document.querySelector('.room-capacity')?.textContent?.includes('4/4'));
+            await Promise.all(group.map(p=>p.getByRole('button',{name:'I’m ready!'}).click()));await host.getByRole('button',{name:'Start duel'}).click();
+            for(let i=0;i<5;i++){
+              await Promise.all(group.map(p=>p.waitForFunction(i=>document.querySelector('.timer-label')?.textContent?.includes('FLAG '+(i+1)+'/5'),i)));
+              const flag=await host.locator('.flag-stage .flag').getAttribute('class');
+              for(const p of group)assert.equal(await p.locator('.flag-stage .flag').getAttribute('class'),flag);
+              if(i===1){await group[3].reload();await group[3].locator('.flag-stage .flag').waitFor();assert.equal(await group[3].locator('.flag-stage .flag').getAttribute('class'),flag);}
+              for(let j=0;j<3;j++)await group[j].locator('.option').first().click();
+              assert.equal(await host.locator('.online-rivals').count(),1);await group[3].locator('.option').last().click();
+              await host.waitForFunction(()=>document.querySelectorAll('.online-rivals').length===2);console.log('PASS round '+(i+1)+' four players');
+            }
+            await Promise.all(group.map(p=>p.locator('.result-hero').waitFor()));
+            const result=await host.locator('.result-hero h1').innerText();
+            for(const p of group){assert.equal(await p.locator('.result-hero h1').innerText(),result);assert.equal(await p.locator('.podium-place').count(),4);assert.equal(await p.locator('.award-card').count(),4);}
+            await host.getByRole('button',{name:/Demand revenge/}).click();await group[3].locator('.room-code').waitFor();console.log('PASS production four-player room, capacity, reconnect, podium and rematch');
+          }finally{await browser.close()}
+          JS
