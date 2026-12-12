@@ -2,7 +2,7 @@ export type Level = 0 | 1 | 2 | 3;
 export type Length = 5 | 10 | 20;
 export type Country = { code: string; name: string; level: Level; region: string; lat: number; lon: number };
 export type Question = { country: Country; options: Country[] };
-export type Answer = { question: Question; selected: string | null; elapsed: number };
+export type Answer = { question: Question; selected: string | null; elapsed: number; typed?: string };
 export const ROUND_MS = 15_000;
 export const quotas: Record<Length, number[]> = {5:[1,2,1,1],10:[3,3,3,1],20:[6,6,6,2]};
 export function shuffle<T>(items: readonly T[], rng = Math.random): T[] {
@@ -47,8 +47,17 @@ export function winner(answers:[Answer[],Answer[]]): 0|1|null {
   const a=score(answers[0]).points,b=score(answers[1]).points;
   return a===b?null:a>b?0:1;
 }
-export function rememberRecent(old:string[], match:[Question[],Question[]]) {
+export function rememberRecent(old:string[], match:Question[][]) {
   const current=match.flat().map(q=>q.country.code);
   return [...current,...old.filter(code=>!current.includes(code))].slice(0,100);
 }
 export function remaining(deadline:number, now:number){return Math.max(0,Math.min(ROUND_MS,deadline-now));}
+
+export function streak(answers:Answer[]) {let current=0,best=0;for(const a of answers){current=isCorrect(a)?current+1:0;best=Math.max(best,current)}return {current,best}}
+export function normalizeName(value:string){return value.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
+export function generateSolo(countries:Country[], length:Length, recent:string[]=[]):[Question[],Question[]] {
+ const seen=new Set(recent);
+ const picks=quotas[length].flatMap((n,level)=>{const pool=countries.filter(c=>c.level===level);return [...shuffle(pool.filter(c=>!seen.has(c.code))),...shuffle(pool.filter(c=>seen.has(c.code)))].slice(0,n)});
+ const targets=new Set(picks.map(c=>c.code));
+ return [shuffle(picks).map(country=>({country,options:shuffle([country,...shuffle(countries.filter(c=>!targets.has(c.code)&&c.region===country.region)).concat(shuffle(countries.filter(c=>!targets.has(c.code)&&c.region!==country.region))).slice(0,3)])})),[]];
+}
