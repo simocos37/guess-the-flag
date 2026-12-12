@@ -1,0 +1,66 @@
+<script lang="ts">
+ import { onMount, onDestroy } from 'svelte';
+ import QRCode from 'qrcode';
+ import { countries,countryName } from './countries';
+ import WorldMap from './WorldMap.svelte';
+ import type { Country,Length } from './game';
+ export let lang:'en'|'it'='en';
+ export let name='Player';
+ export let avatar='🦊';
+ export let length:Length=10;
+ export let format:'choice'|'text'='choice';
+ export let onExit:()=>void;
+ type Session={code:string;token:string};
+ type Pick={code:string|null;elapsed:number};
+ type Snapshot={type:'state';code:string;you:number;players:{name:string;avatar:string;ready:boolean;score:number;answered:boolean;online:boolean}[];length:number;format:'choice'|'text';phase:'lobby'|'round'|'reveal'|'finished';index:number;deadline:number;serverNow:number;question:{code:string;options:string[];level:number}|null;yourPick:Pick|null;round:{correct:string;picks:(Pick|null)[]}|null;history:{code:string;options:string[];picks:(Pick|null)[]}[]};
+ let api='', loaded=false, error='', busy=false, roomCode='', session:Session|null=null, state:Snapshot|null=null, ws:WebSocket|null=null, connected=false, typed='', sent=false, priorIndex=-1, priorPhase='', left=0, offset=0, qr='', invite='', copied=false, selected=-1, retry:ReturnType<typeof setTimeout>|undefined, timer:ReturnType<typeof setInterval>|undefined, disposed=false, attempts=0;
+ const tr=(en:string,it:string,l:'en'|'it')=>l==='it'?it:en;
+ const find=(code:string|null|undefined)=>countries.find(c=>c.code===code)??null;
+ const label=(code:string|null|undefined,l:'en'|'it')=>{const c=find(code);return c?countryName(c,l):tr('No answer','Nessuna risposta',l)};
+ function store(s:Session|null){try{if(s)sessionStorage.setItem('gtf-online',JSON.stringify(s));else sessionStorage.removeItem('gtf-online')}catch{}}
+ function clear(){clearTimeout(retry);session=null;state=null;store(null);ws?.close();ws=null;connected=false;attempts=0;qr='';invite='';sent=false}
+ function leave(){clear();const u=new URL(location.href);u.searchParams.delete('room');history.replaceState(null,'',u);onExit()}
+ async function load(){try{const config=await fetch(import.meta.env.BASE_URL+'online-config.json',{cache:'no-store'}).then(r=>r.json());api=(import.meta.env.VITE_ONLINE_API||config.api||'').replace(/\/$/,'');if(api&&!/^https:\/\//.test(api)&&!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(api))throw Error('Invalid online server');
+ const code=new URL(location.href).searchParams.get('room');roomCode=(code??'').toUpperCase().replace(/[^A-Z2-9]/g,'').slice(0,8);
+ const saved=JSON.parse(sessionStorage.getItem('gtf-online')??'null') as Session|null;if(api&&saved&&(!roomCode||saved.code===roomCode)){session=saved;connect()}}catch{error='Could not load online configuration.'}finally{loaded=true}}
+ async function enter(create:boolean){if(!api||busy)return;busy=true;error='';try{const path=create?'/rooms':'/rooms/'+roomCode+'/join';const r=await fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,avatar,length,format})});const data=await r.json();if(!r.ok)throw Error(data.error||'Could not join');session=data;store(session);connect()}catch(e){error=e instanceof Error?e.message:'Connection failed'}finally{busy=false}}
+ function connect(){if(!session||disposed)return;clearTimeout(retry);ws?.close();const socket=new WebSocket(api.replace(/^http/,'ws')+'/rooms/'+session.code+'/socket?token='+encodeURIComponent(session.token));ws=socket;
+ socket.onopen=()=>{if(ws!==socket)return;connected=true;attempts=0;error=''};
+ socket.onmessage=e=>{if(ws!==socket)return;try{const next=JSON.parse(e.data) as Snapshot;if(next.type!=='state')return;offset=next.serverNow-Date.now();if(priorIndex!==next.index||priorPhase!==next.phase){typed='';sent=false;priorIndex=next.index;priorPhase=next.phase}state=next;left=Math.max(0,next.deadline-Date.now()-offset);if(next.phase==='lobby'&&!qr){const u=new URL(location.href);u.searchParams.set('room',next.code);invite=u.href;QRCode.toDataURL(invite,{width:180,margin:1}).then(s=>qr=s).catch(()=>{})}}catch{}};
+ socket.onclose=e=>{if(ws!==socket||disposed||!session)return;connected=false;if(e.reason==='Room expired'){clear();error='Room expired';return}if(++attempts>6){error='Room unavailable. Leave or retry.';return}retry=setTimeout(connect,Math.min(8000,500*2**attempts))};
+ socket.onerror=()=>{if(ws===socket)connected=false};
+ }
+ function send(data:unknown){if(ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(data));return true}
+ function answer(value:string){if(!state||state.phase!=='round'||sent||state.yourPick||!connected||left<=0)return;sent=send({type:'answer',index:state.index,value})}
+ function submit(e:SubmitEvent){e.preventDefault();if(typed.trim())answer(typed.trim())}
+ async function copy(){try{await navigator.clipboard.writeText(invite);copied=true}catch{error=tr('Copy the invitation link manually.','Copia il link manualmente.',lang)}}
+ onMount(()=>{void load();timer=setInterval(()=>{if(state)left=Math.max(0,state.deadline-Date.now()-offset)},80)});
+ onDestroy(()=>{disposed=true;clearInterval(timer);clearTimeout(retry);ws?.close()});
+ $: current=find(state?.question?.code);
+ $: review=state?.history[selected];
+ $: correct=find(review?.code);
+ $: wrong=find(review?.picks[state?.you??0]?.code);
+ $: if(state?.phase==='finished'&&selected<0)selected=0;
+</script>
+<section class="online-shell">
+ <div class="section-title"><span>🌐</span><h2>{tr('Online Duel','Duello online',lang)}</h2><button class="text-button" onclick={leave}>{tr('Leave','Esci',lang)}</button></div>
+ {#if !loaded}<p>{tr('Connecting to planet Earth…','Connessione al pianeta Terra…',lang)}</p>
+ {:else if !api}<div class="card ready center"><h2>{tr('The online arena is not open yet.','L’arena online non è ancora aperta.',lang)}</h2><p>{tr('The room server must be activated. Solo and couch duels still work.','Il server delle stanze deve essere attivato. Le modalità locali funzionano.',lang)}</p><button class="primary" onclick={leave}>{tr('Back to setup','Torna alla preparazione',lang)}</button></div>
+ {:else if !state}
+ <div class="card online-card"><p class="eyebrow">{tr('TWO PHONES. ONE PLANET.','DUE TELEFONI. UN PIANETA.',lang)}</p><h1>{tr('Challenge accepted?','Sfida accettata?',lang)}</h1><p>{avatar} {name} · {length} {tr('flags','bandiere',lang)}</p>
+ {#if session}<p>{tr('Reconnecting…','Riconnessione…',lang)}</p><button class="secondary" onclick={connect}>{tr('Retry','Riprova',lang)}</button><button class="text-button" onclick={clear}>{tr('Forget room','Dimentica stanza',lang)}</button>{:else}
+ <button class="primary" disabled={busy} onclick={()=>enter(true)}>{tr('Create private room','Crea stanza privata',lang)} →</button><div class="join-row"><input aria-label={tr('Room code','Codice stanza',lang)} maxlength="8" placeholder="ABCD2345" value={roomCode} oninput={e=>roomCode=e.currentTarget.value.toUpperCase().replace(/[^A-Z2-9]/g,'')}/><button class="secondary" disabled={busy||roomCode.length!==8} onclick={()=>enter(false)}>{tr('Join room','Entra',lang)}</button></div>{/if}</div>
+ {:else}
+ <div class="online-status" class:offline={!connected}>{connected?'● '+tr('Connected','Connesso',lang):'○ '+tr('Reconnecting…','Riconnessione…',lang)} · {state.code}</div>
+ <div class="online-rivals">{#each state.players as p,i}<div class="card"><span>{p.avatar}</span><b>{p.name}{i===state.you?' ('+tr('you','tu',lang)+')':''}</b><strong>{state.phase==='lobby'?(p.ready?'✓':'…'):p.score}</strong><small>{!p.online?tr('Offline','Offline',lang):state.phase==='round'&&p.answered?tr('Locked in','Risposta data',lang):''}</small></div>{/each}</div>
+ {#if state.phase==='lobby'}<div class="card online-card center"><h2>{tr('Invite your rival','Invita il tuo rivale',lang)}</h2><div class="room-code">{state.code}</div>{#if qr}<img class="qr-code" src={qr} alt={tr('Scan to join room','Scansiona per entrare',lang)}/>{/if}<input class="invite-link" readonly value={invite} aria-label={tr('Invitation link','Link di invito',lang)}/><button class="secondary" onclick={copy}>{copied?tr('Copied!','Copiato!',lang):tr('Copy invite','Copia invito',lang)}</button><p>{state.length} {tr('flags','bandiere',lang)} · {state.format==='text'?tr('Typed answers','Risposte scritte',lang):tr('Multiple choice','Scelta multipla',lang)}</p><button class="primary" disabled={!connected} onclick={()=>send({type:'ready',ready:!state?.players[state.you].ready})}>{state.players[state.you].ready?tr('Not ready','Non pronto',lang):tr('I’m ready!','Sono pronto!',lang)}</button>{#if state.you===0}<button class="primary" disabled={!connected||state.players.length!==2||!state.players.every(p=>p.ready&&p.online)} onclick={()=>send({type:'start'})}>{tr('Start duel','Inizia duello',lang)}</button>{:else}<p>{tr('Waiting for the host to start.','In attesa che l’host inizi.',lang)}</p>{/if}</div>
+ {:else if (state.phase==='round'||state.phase==='reveal')&&state.question&&current}
+ <div class="timer"><span style:width={Math.min(100,left/(state.phase==='round'?15000:3500)*100)+'%'}></span></div><div class="timer-label"><span>{tr('FLAG','BANDIERA',lang)} {state.index+1}/{state.length}</span><b>{Math.ceil(left/1000)}s</b></div>
+ <div class="flag-stage card"><p class="eyebrow">{tr('SAME FLAG. SAME CLOCK.','STESSA BANDIERA. STESSO TEMPO.',lang)}</p><span class={'flag fi fi-'+current.code.toLowerCase()} role="img" aria-label={tr('Mystery flag','Bandiera misteriosa',lang)}></span><div class="feedback" aria-live="polite">{state.phase==='reveal'?label(state.round?.correct,lang):sent||state.yourPick?tr('Locked in. Let them sweat.','Risposta bloccata. Falli sudare.',lang):tr('Trust your inner atlas.','Fidati del tuo atlante interiore.',lang)}</div></div>
+ {#if state.phase==='reveal'}<div class="online-rivals">{#each state.players as p,i}<div class="card"><b>{p.name}</b><strong class:good={state.round?.picks[i]?.code===state.round?.correct} class:bad={state.round?.picks[i]?.code!==state.round?.correct}>{state.round?.picks[i]?.code===state.round?.correct?'✓':'×'}</strong><small>{label(state.round?.picks[i]?.code,lang)}</small></div>{/each}</div>
+ {:else if state.format==='text'}<form class="typing" onsubmit={submit}><input aria-label={tr('Country name','Nome del paese',lang)} bind:value={typed} disabled={sent||!!state.yourPick||!connected} autocomplete="off" placeholder={tr('Type a country…','Scrivi un paese…',lang)}/><button class="primary" disabled={!typed.trim()||sent||!!state.yourPick||!connected}>{tr('Lock in','Conferma',lang)}</button></form>
+ {:else}<div class="options">{#each state.question.options as code,i}<button class="option" disabled={sent||!!state.yourPick||!connected} onclick={()=>answer(code)}><span class="key">{i+1}</span><span>{label(code,lang)}</span></button>{/each}</div>{/if}
+ {:else if state.phase==='finished'}<div class="center result-hero"><div class="trophy">🏆</div><h1>{state.players[0].score===state.players[1].score?tr('It’s a tie!','È un pareggio!',lang):state.players[state.players[0].score>state.players[1].score?0:1].name+' '+tr('wins!','vince!',lang)}</h1><p>{tr('Certified geography menace.','Minaccia geografica certificata.',lang)}</p></div>{#if state.you===0}<button class="primary start" disabled={!connected} onclick={()=>{selected=-1;send({type:'rematch'})}}>{tr('Demand revenge','Esigi la rivincita',lang)} ↻</button>{:else}<p>{tr('Waiting for the host to choose a rematch.','In attesa della rivincita.',lang)}</p>{/if}<div class="review card"><WorldMap country={correct} compare={wrong?.code!==correct?.code?wrong:null} {lang}/><div class="review-list">{#each state.history as h,i}<button class:selected={selected===i} onclick={()=>selected=i}><span class={'fi fi-'+h.code.toLowerCase()}></span><span>{label(h.code,lang)}</span><b>{h.picks[state.you]?.code===h.code?'✓':'×'}</b></button>{/each}</div></div>{/if}
+ {/if}
+ {#if error}<p class="bad" role="alert">{error}</p>{/if}
+</section>
