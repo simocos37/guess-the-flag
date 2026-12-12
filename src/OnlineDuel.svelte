@@ -11,31 +11,34 @@
  export let length:Length=10;
  export let format:'choice'|'text'='choice';
  export let onExit:()=>void;
+ export let display=false;
+ const storageKey=()=>display?'gtf-tv':'gtf-online';
  type Session={code:string;token:string};
  type Pick={code:string|null;elapsed:number};
  type Snapshot={type:'state';code:string;you:number;players:{name:string;avatar:string;ready:boolean;score:number;answered:boolean;online:boolean}[];length:number;format:'choice'|'text';phase:'lobby'|'round'|'reveal'|'finished';index:number;deadline:number;serverNow:number;question:{code:string;options:string[];level:number}|null;yourPick:Pick|null;round:{correct:string;picks:(Pick|null)[]}|null;history:{code:string;options:string[];picks:(Pick|null)[]}[]};
- let playerName=name, playerAvatar=avatar, roomFormat=format;
+ let playerName=name, playerAvatar=avatar, roomFormat=format, roomLength=length;
  let api='', loaded=false, error='', busy=false, roomCode='', session:Session|null=null, state:Snapshot|null=null, ws:WebSocket|null=null, connected=false, typed='', sent=false, priorIndex=-1, priorPhase='', left=0, offset=0, qr='', invite='', copied=false, selected=-1, retry:ReturnType<typeof setTimeout>|undefined, timer:ReturnType<typeof setInterval>|undefined, disposed=false, attempts=0;
  function onlineEntries(s:Snapshot){return s.players.map((p,i)=>{let run=0,bestStreak=0,fastest:number|null=null,timeouts=0,expert=0;for(const h of s.history){const pick=h.picks[i];if(pick?.code===h.code){run++;bestStreak=Math.max(bestStreak,run);fastest=fastest===null?pick.elapsed:Math.min(fastest,pick.elapsed);if(find(h.code)?.level===3)expert++}else{run=0;if(!pick||pick.elapsed>=15000)timeouts++}}return {...p,bestStreak,fastest,timeouts,expert}})}
  function resultTitle(s:Snapshot,l:'en'|'it'){const top=Math.max(...s.players.map(p=>p.score));const winners=s.players.filter(p=>p.score===top);return winners.length!==1?tr('It’s a tie!','È un pareggio!',l):winners[0].name+' '+tr('wins!','vince!',l)}
+ function fullscreen(){if(document.fullscreenElement){void document.exitFullscreen?.().catch(()=>{})}else{void document.documentElement.requestFullscreen?.().catch(()=>{})}}
  const tr=(en:string,it:string,l:'en'|'it')=>l==='it'?it:en;
  const find=(code:string|null|undefined)=>countries.find(c=>c.code===code)??null;
  const label=(code:string|null|undefined,l:'en'|'it')=>{const c=find(code);return c?countryName(c,l):tr('No answer','Nessuna risposta',l)};
- function store(s:Session|null){try{if(s)sessionStorage.setItem('gtf-online',JSON.stringify(s));else sessionStorage.removeItem('gtf-online')}catch{}}
+ function store(s:Session|null){try{if(s)sessionStorage.setItem(storageKey(),JSON.stringify(s));else sessionStorage.removeItem(storageKey())}catch{}}
  function clear(){clearTimeout(retry);session=null;state=null;store(null);ws?.close();ws=null;connected=false;attempts=0;qr='';invite='';sent=false}
- function leave(){clear();const u=new URL(location.href);u.searchParams.delete('room');history.replaceState(null,'',u);onExit()}
+ function leave(){clear();const u=new URL(location.href);u.searchParams.delete('room');u.searchParams.delete('tv');history.replaceState(null,'',u);onExit()}
  async function load(){try{const config=await fetch(import.meta.env.BASE_URL+'online-config.json',{cache:'no-store'}).then(r=>r.json());api=(import.meta.env.VITE_ONLINE_API||config.api||'').replace(/\/$/,'');if(api&&!/^https:\/\//.test(api)&&!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(api))throw Error('Invalid online server');
  const code=new URL(location.href).searchParams.get('room');roomCode=(code??'').toUpperCase().replace(/[^A-Z2-9]/g,'').slice(0,8);
- const saved=JSON.parse(sessionStorage.getItem('gtf-online')??'null') as Session|null;if(api&&saved&&(!roomCode||saved.code===roomCode)){session=saved;connect()}}catch{error='Could not load online configuration.'}finally{loaded=true}}
- async function enter(create:boolean){if(!api||busy)return;busy=true;error='';try{const path=create?'/rooms':'/rooms/'+roomCode+'/join';const r=await fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:playerName,avatar:playerAvatar,length,format:roomFormat})});const data=await r.json();if(!r.ok)throw Error(data.error||'Could not join');session=data;store(session);const u=new URL(location.href);u.searchParams.set('room',data.code);history.replaceState(null,'',u);connect()}catch(e){error=e instanceof Error?e.message:'Connection failed'}finally{busy=false}}
+ const saved=JSON.parse(sessionStorage.getItem(storageKey())??'null') as Session|null;if(api&&saved&&(!roomCode||saved.code===roomCode)){session=saved;connect()}}catch{error='Could not load online configuration.'}finally{loaded=true}}
+ async function enter(create:boolean){if(!api||busy)return;busy=true;error='';try{const path=create?'/rooms':'/rooms/'+roomCode+'/join';const r=await fetch(api+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:playerName,avatar:playerAvatar,length:roomLength,format:roomFormat,display:create&&display})});const data=await r.json();if(!r.ok)throw Error(data.error||'Could not join');session=data;store(session);const u=new URL(location.href);u.searchParams.set('room',data.code);history.replaceState(null,'',u);connect()}catch(e){error=e instanceof Error?e.message:'Connection failed'}finally{busy=false}}
  function connect(){if(!session||disposed)return;clearTimeout(retry);ws?.close();const socket=new WebSocket(api.replace(/^http/,'ws')+'/rooms/'+session.code+'/socket?token='+encodeURIComponent(session.token));ws=socket;
  socket.onopen=()=>{if(ws!==socket)return;connected=true;attempts=0;error='';sent=false};
- socket.onmessage=e=>{if(ws!==socket)return;try{const next=JSON.parse(e.data) as Snapshot;if(next.type!=='state')return;offset=next.serverNow-Date.now();if(next.phase==='lobby')selected=-1;if(priorIndex!==next.index||priorPhase!==next.phase){typed='';sent=false;priorIndex=next.index;priorPhase=next.phase}state=next;left=Math.max(0,next.deadline-Date.now()-offset);if(next.phase==='lobby'&&!qr){const u=new URL(location.href);u.searchParams.set('room',next.code);invite=u.href;QRCode.toDataURL(invite,{width:180,margin:1}).then(s=>qr=s).catch(()=>{})}}catch{}};
+ socket.onmessage=e=>{if(ws!==socket)return;try{const next=JSON.parse(e.data) as Snapshot;if(next.type!=='state')return;if(display&&next.you!==-1){clear();error=tr('TV display requires the updated room server.','La modalità TV richiede il server aggiornato.',lang);return}offset=next.serverNow-Date.now();if(next.phase==='lobby')selected=-1;if(priorIndex!==next.index||priorPhase!==next.phase){typed='';sent=false;priorIndex=next.index;priorPhase=next.phase}state=next;left=Math.max(0,next.deadline-Date.now()-offset);if(next.phase==='lobby'&&!qr){const u=new URL(location.href);u.searchParams.delete('tv');u.searchParams.set('room',next.code);invite=u.href;QRCode.toDataURL(invite,{width:180,margin:1}).then(s=>qr=s).catch(()=>{})}}catch{}};
  socket.onclose=e=>{if(ws!==socket||disposed||!session)return;connected=false;if(e.reason==='Room expired'){clear();error='Room expired';return}if(++attempts>6){error='Room unavailable. Leave or retry.';return}retry=setTimeout(connect,Math.min(8000,500*2**attempts))};
  socket.onerror=()=>{if(ws===socket)connected=false};
  }
- function send(data:unknown){if(ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(data));return true}
- function answer(value:string){if(!state||state.phase!=='round'||sent||state.yourPick||!connected||left<=0)return;sent=send({type:'answer',index:state.index,value})}
+ function send(data:unknown){if(display||ws?.readyState!==WebSocket.OPEN)return false;ws.send(JSON.stringify(data));return true}
+ function answer(value:string){if(display||!state||state.phase!=='round'||sent||state.yourPick||!connected||left<=0)return;sent=send({type:'answer',index:state.index,value})}
  function submit(e:SubmitEvent){e.preventDefault();if(typed.trim())answer(typed.trim())}
  async function copy(){try{await navigator.clipboard.writeText(invite);copied=true}catch{error=tr('Copy the invitation link manually.','Copia il link manualmente.',lang)}}
  onMount(()=>{void load();timer=setInterval(()=>{if(state)left=Math.max(0,state.deadline-Date.now()-offset)},80)});
@@ -46,6 +49,37 @@
  $: wrong=find(review?.picks[state?.you??0]?.code);
  $: if(state?.phase==='finished'&&selected<0)selected=0;
 </script>
+{#if display}
+<section class="tv-shell">
+ <div class="tv-heading"><div><p class="eyebrow">📺 {tr('TV PARTY MODE','MODALITÀ TV PARTY',lang)}</p><h1>{tr('Guess the Flag · TV','Guess the Flag · TV',lang)}</h1></div><div class="tv-tools">{#if typeof document.documentElement.requestFullscreen==='function'}<button class="secondary" onclick={fullscreen}>{tr('Full screen','Schermo intero',lang)}</button>{/if}<button class="text-button" onclick={leave}>{tr('Exit TV mode','Esci dalla modalità TV',lang)}</button></div></div>
+ {#if !loaded}<p>{tr('Connecting…','Connessione…',lang)}</p>
+ {:else if !api}<p>{tr('Online server unavailable.','Server online non disponibile.',lang)}</p>
+ {:else if !state}
+  <div class="card tv-setup center"><h2>{tr('One big screen. Everyone plays.','Un grande schermo. Tutti giocano.',lang)}</h2><p>{tr('Cast this screen from Chrome, mirror a spare phone, or open it on the TV. Scan the code with 2–4 phones. The first phone is the host.','Trasmetti questa schermata da Chrome, duplica lo schermo di un telefono libero oppure aprila sulla TV. Scansiona il codice con 2–4 telefoni. Il primo telefono è l’host.',lang)}</p>
+  {#if session}<p>{tr('Reconnecting…','Riconnessione…',lang)}</p><button class="secondary" onclick={connect}>{tr('Retry','Riprova',lang)}</button><button class="text-button" onclick={clear}>{tr('Forget room','Dimentica stanza',lang)}</button>{:else}
+  <div class="format-picker" role="group" aria-label={tr('Number of flags','Numero di bandiere',lang)}><span>{tr('NUMBER OF FLAGS','NUMERO DI BANDIERE',lang)}</span>{#each [5,10,20] as n}<button class:selected={roomLength===n} aria-pressed={roomLength===n} disabled={busy} onclick={()=>roomLength=n as Length}>{n}</button>{/each}</div>
+  <div class="format-picker" role="group" aria-label={tr('TV answer style','Tipo di risposta TV',lang)}><span>{tr('ANSWER STYLE','TIPO DI RISPOSTA',lang)}</span><button class:selected={roomFormat==='choice'} aria-pressed={roomFormat==='choice'} disabled={busy} onclick={()=>roomFormat='choice'}>{tr('Multiple choice','Scelta multipla',lang)}</button><button class:selected={roomFormat==='text'} aria-pressed={roomFormat==='text'} disabled={busy} onclick={()=>roomFormat='text'}>{tr('Type it ✍️','Scrivila ✍️',lang)}</button></div>
+  <button class="primary" disabled={busy} onclick={()=>enter(true)}>{tr('Create TV room','Crea stanza TV',lang)} →</button>{/if}</div>
+ {:else}
+  <div class="online-status" class:offline={!connected}>{connected?'● '+tr('Connected','Connesso',lang):'○ '+tr('Reconnecting…','Riconnessione…',lang)} · {state.code}</div>
+  {#if state.phase==='lobby'}
+   <div class="tv-lobby card"><div class="tv-invite center"><h2>{tr('Scan to play','Scansiona per giocare',lang)}</h2>{#if qr}<img class="tv-qr" src={qr} alt={tr('Scan to join room','Scansiona per entrare',lang)}/>{/if}<div class="room-code">{state.code}</div><p>{tr('Or enter the room code on your phone.','Oppure inserisci il codice sul telefono.',lang)}</p><input class="invite-link" readonly value={invite} aria-label={tr('Invitation link','Link di invito',lang)}/></div>
+   <div class="tv-waiting"><h2>{state.players.length}/4 {tr('players joined','giocatori presenti',lang)}</h2><p>{state.length} {tr('flags','bandiere',lang)} · {state.format==='text'?tr('Typed answers','Risposte scritte',lang):tr('Multiple choice','Scelta multipla',lang)}</p><p>{tr('Everyone taps Ready on their phone. The first player starts the game.','Tutti toccano Pronto sul telefono. Il primo giocatore avvia la partita.',lang)}</p><div class="tv-player-list">{#each state.players as p,i}<div class="card"><span>{p.avatar}</span><b>{p.name}{i===0?' · '+tr('Host','Host',lang):''}</b><strong>{p.ready?'✓':'…'}</strong></div>{/each}</div></div></div>
+  {:else if (state.phase==='round'||state.phase==='reveal')&&state.question&&current}
+   <div class="timer"><span style:width={Math.min(100,left/(state.phase==='round'?15000:3500)*100)+'%'}></span></div><div class="timer-label"><span>{tr('FLAG','BANDIERA',lang)} {state.index+1}/{state.length}</span><b>{Math.ceil(left/1000)}s</b></div>
+   <div class="tv-round card"><div class="tv-flag-stage"><span class={'tv-flag fi fi-'+current.code.toLowerCase()} role="img" aria-label={tr('Mystery flag','Bandiera misteriosa',lang)}></span><h2>{state.phase==='reveal'?label(state.round?.correct,lang):tr('Which country is this?','Di quale paese è questa bandiera?',lang)}</h2></div>
+    {#if state.phase==='round'}
+     {#if state.format==='choice'}<div class="tv-choices">{#each state.question.options as code,i}<div class="card"><span>{i+1}</span> {label(code,lang)}</div>{/each}</div>{:else}<p class="center">{tr('Type your answer on your phone.','Scrivi la risposta sul telefono.',lang)}</p>{/if}
+    {/if}
+   </div>
+   <div class="tv-player-list tv-scoreboard">{#each state.players as p,i}<div class="card"><span>{p.avatar}</span><b>{p.name}</b><strong>{p.score}</strong><small>{state.phase==='reveal'?(state.round?.picks[i]?.code===state.round?.correct?'✓ ': '× ')+label(state.round?.picks[i]?.code,lang):p.answered?'✓ '+tr('Locked in','Risposta data',lang):tr('Thinking…','Sta pensando…',lang)}</small></div>{/each}</div>
+  {:else if state.phase==='finished'}
+   <div class="center result-hero"><div class="trophy">🏆</div><h1>{resultTitle(state,lang)}</h1><p>{tr('The host can start a rematch on their phone.','L’host può avviare la rivincita dal telefono.',lang)}</p></div><Podium {lang} length={state.length} entries={onlineEntries(state)}/>
+  {/if}
+ {/if}
+ {#if error}<p class="bad" role="alert">{error}</p>{/if}
+</section>
+{:else}
 <section class="online-shell">
  <div class="section-title"><span>🌐</span><h2>{tr('Online Duel','Duello online',lang)}</h2><button class="text-button" onclick={leave}>{tr('Leave','Esci',lang)}</button></div>
  {#if !loaded}<p>{tr('Connecting to planet Earth…','Connessione al pianeta Terra…',lang)}</p>
@@ -69,3 +103,5 @@
  {/if}
  {#if error}<p class="bad" role="alert">{error}</p>{/if}
 </section>
+
+{/if}
