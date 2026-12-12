@@ -9,7 +9,10 @@
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/game.test.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "worker:dev": "wrangler dev --port 8787",
+    "worker:check": "tsc -p worker/tsconfig.json && wrangler deploy --dry-run --outdir .worker-build",
+    "worker:deploy": "wrangler deploy"
   },
   "dependencies": {
     "svelte": "^5.19.0",
@@ -17,7 +20,8 @@
     "world-countries": "^5.1.0",
     "world-atlas": "2.0.2",
     "d3-geo": "^3.1.1",
-    "topojson-client": "^3.1.0"
+    "topojson-client": "^3.1.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "vite": "^6.1.0",
@@ -27,6 +31,9 @@
     "@types/d3-geo": "^3.1.0",
     "@types/topojson-client": "^3.1.5",
     "@types/node": "^22.0.0",
-    "@playwright/test": "^1.51.1"
+    "@playwright/test": "^1.51.1",
+    "@types/qrcode": "^1.5.5",
+    "wrangler": "^4.0.0",
+    "@cloudflare/workers-types": "^4.20251201.0"
   }
 }
