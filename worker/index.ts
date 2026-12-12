@@ -16,10 +16,11 @@ const validOrigin=(origin:string|null)=>origin==='https://simocos37.github.io'||
 const profile=(data:any)=>({name:typeof data?.name==='string'?data.name.trim().slice(0,20)||'Player':'Player',avatar:avatars.includes(data?.avatar)?data.avatar:'🦊'});
 export default {async fetch(request:Request,env:Env){
  const u=new URL(request.url),origin=request.headers.get('Origin');
+ if(u.pathname==='/health'&&request.method==='GET')return new Response('ok');
  if(!validOrigin(origin))return json({error:'Origin not allowed'},403);
  const cors={'Access-Control-Allow-Origin':origin!,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Vary':'Origin'};
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
- if(u.pathname==='/health')return new Response('ok',{headers:cors});
+ 
  let response:Response;
  if(request.method==='POST'&&u.pathname==='/rooms'){
   const raw=await request.text();if(raw.length>1024)return json({error:'Request too large'},413);
@@ -61,6 +62,7 @@ export class Room extends DurableObject<Env>{
   if(u.pathname.endsWith('/join')){
    if(s.phase!=='lobby'||s.players.length>=2)return json({error:'Room is full or already started'},409);
    const raw=await request.text();if(raw.length>1024)return json({error:'Request too large'},413);let data:any;try{data=JSON.parse(raw)}catch{return json({error:'Invalid request'},400)}
+   if(s!==this.state||s.phase!=='lobby'||s.players.length>=2)return json({error:'Room is full or already started'},409);
    const id=crypto.randomUUID();s.players.push({id,...profile(data),ready:false,score:0});await this.commit();return json({code:s.code,token:id});
   }
   const token=u.searchParams.get('token')??'';if(!s.players.some(p=>p.id===token))return json({error:'Invalid session'},401);
@@ -72,7 +74,7 @@ export class Room extends DurableObject<Env>{
   await this.progress();const s=this.state;if(!s)return;const id=ws.deserializeAttachment() as string,p=s.players.find(x=>x.id===id);if(!p)return;
   let m:any;try{m=JSON.parse(message)}catch{return}
   if(m.type==='ready'&&s.phase==='lobby'){p.ready=!!m.ready;await this.commit();return}
-  if(m.type==='start'&&id===s.players[0].id&&s.phase==='lobby'&&s.players.length===2&&s.players.every(p=>p.ready)){s.questions=generateSolo(countries,s.length)[0];s.phase='round';s.deadline=Date.now()+ROUND_MS;await this.commit();return}
+  if(m.type==='start'&&id===s.players[0].id&&s.phase==='lobby'&&s.players.length===2&&s.players.every(p=>p.ready&&this.ctx.getWebSockets(p.id).length>0)){s.questions=generateSolo(countries,s.length)[0];s.phase='round';s.deadline=Date.now()+ROUND_MS;await this.commit();return}
   if(m.type==='answer'&&s.phase==='round'&&m.index===s.index&&!s.picks[id]&&Date.now()<s.deadline){const q=s.questions[s.index];const code=s.format==='text'?(typeof m.value==='string'?resolveCountry(m.value.slice(0,100))?.code??null:null):q.options.some(c=>c.code===m.value)?m.value:null;s.picks[id]={code,elapsed:Math.max(0,ROUND_MS-(s.deadline-Date.now()))};await this.commit();await this.progress();return}
   if(m.type==='rematch'&&id===s.players[0].id&&s.phase==='finished'){s.phase='lobby';s.players.forEach(p=>{p.ready=false;p.score=0});s.questions=[];s.history=[];s.picks={};s.index=0;s.deadline=0;s.expires=Date.now()+TTL;await this.commit()}
  }
