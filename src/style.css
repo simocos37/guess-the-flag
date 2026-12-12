@@ -12,3 +12,31 @@
 .tv-entry{text-decoration:none;color:inherit;margin-top:8px}.tv-layout{max-width:1450px;padding:24px clamp(16px,3vw,48px) 36px}.tv-shell{display:grid;gap:18px}.tv-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.tv-heading h1{font-size:clamp(28px,4vw,48px);margin:0}.tv-heading .eyebrow{margin:0 0 6px}.tv-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.tv-setup{max-width:680px;margin:0 auto;width:100%;padding:clamp(20px,4vw,48px);display:grid;gap:18px}.tv-setup h2,.tv-setup p{margin:0}.tv-setup .format-picker{margin:0}.tv-lobby{display:grid;grid-template-columns:1fr 1.15fr;gap:clamp(16px,4vw,56px);padding:clamp(20px,4vw,48px)}.tv-invite,.tv-waiting{display:grid;align-content:center;gap:14px}.tv-invite h2,.tv-waiting h2{font-size:clamp(24px,3vw,42px);margin:0}.tv-invite p,.tv-waiting p{margin:0;color:var(--muted);font-size:clamp(16px,2vw,22px)}.tv-qr{width:min(270px,100%);height:auto;justify-self:center;image-rendering:pixelated;background:#fff;border:8px solid white;border-radius:12px}.tv-player-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tv-player-list .card{padding:14px;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;min-width:0}.tv-player-list span{font-size:clamp(24px,3vw,42px)}.tv-player-list b{font-size:clamp(16px,2vw,24px);overflow-wrap:anywhere}.tv-player-list strong{font-size:clamp(18px,2vw,27px);color:var(--lime)}.tv-player-list small{grid-column:2/-1;color:var(--muted);font-size:clamp(13px,1.5vw,19px)}.tv-scoreboard{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}.tv-round{display:grid;gap:16px;padding:clamp(16px,3vw,32px)}.tv-flag-stage{display:grid;justify-items:center;gap:10px}.tv-flag{width:min(62vw,560px);max-width:100%;height:auto;aspect-ratio:4/3;background-size:contain;background-position:center;background-repeat:no-repeat;display:block}.tv-flag-stage h2{font-size:clamp(23px,3vw,40px);margin:0;text-align:center}.tv-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.tv-choices .card{padding:14px;font-size:clamp(18px,2vw,26px);font-weight:700}.tv-choices span{color:var(--lime);padding-right:8px}.tv-round>p{font-size:clamp(18px,2vw,26px)}@media(max-width:700px){.tv-lobby{grid-template-columns:1fr}.tv-scoreboard{grid-template-columns:repeat(2,minmax(0,1fr))}.tv-flag{width:min(80vw,400px)}}
 
 @media (orientation:landscape) and (max-height:850px){.tv-layout{padding-top:12px;padding-bottom:12px}.tv-shell{gap:10px}.tv-heading h1{font-size:clamp(22px,3vw,34px)}.tv-flag{width:min(52vw,46vh,460px)}.tv-round{padding:10px;gap:8px}.tv-choices .card,.tv-player-list .card{padding:8px}.tv-flag-stage h2{font-size:clamp(20px,2.7vw,32px)}.tv-qr{width:min(220px,42vh)}}
+
+/* TV Party phones are controllers, not duplicate displays. */
+.tv-controller-status{display:flex;align-items:center;gap:14px;padding:18px;margin:12px 0;border:2px solid #59658c;min-height:96px}
+.tv-controller-status h2{margin:0 0 4px;font-size:clamp(20px,5vw,25px);line-height:1.15}
+.tv-controller-status p{margin:0;color:var(--muted);font-size:14px}
+.controller-icon{flex-shrink:0;display:grid;place-items:center;width:50px;height:50px;border-radius:14px;background:#3b4263;font-size:28px;font-weight:900}
+.tv-controller-status.controller-locked{background:#393557;border-color:#b9a5ff}
+.controller-locked .controller-icon{background:#b9a5ff;color:#191d35}
+.tv-controller-status.controller-correct{background:#75e7c71c;border-color:var(--mint)}
+.controller-correct .controller-icon{background:var(--mint);color:#191d35}
+.tv-controller-status.controller-wrong{background:#fa83a91c;border-color:var(--pink)}
+.controller-wrong .controller-icon{background:var(--pink);color:#191d35}
+.tv-controller-options .option{min-height:76px;transition:background .15s,border-color .15s,transform .15s}
+.tv-controller-options .option:not(:disabled):active{transform:scale(.97)}
+.tv-controller-options .option.controller-picked{opacity:1;border:2px solid #b9a5ff;background:#4b406e;color:#fff;box-shadow:0 0 0 2px #b9a5ff33}
+.tv-controller-options .controller-picked .key{background:#b9a5ff;color:#191d35}
+.tv-controller-options:has(.controller-picked) .option:not(.controller-picked){opacity:.42}
+.tv-controller-review .review-list button>span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.tv-scoreboard .card{border:2px solid var(--line);transition:background .18s,border-color .18s}
+.tv-scoreboard .card.tv-locked{background:#393557;border-color:#b9a5ff;animation:tv-lock-pop .3s ease-out}
+.tv-scoreboard .tv-locked small{color:#d9ceff;font-weight:800}
+.tv-scoreboard .card.tv-correct{background:#75e7c71c;border-color:var(--mint)}
+.tv-scoreboard .tv-correct small{color:var(--mint);font-weight:800}
+.tv-scoreboard .card.tv-wrong{background:#fa83a91c;border-color:var(--pink)}
+.tv-scoreboard .tv-wrong small{color:var(--pink);font-weight:800}
+.tv-scoreboard small{overflow-wrap:anywhere}
+@keyframes tv-lock-pop{0%{transform:scale(.97)}60%{transform:scale(1.025)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.tv-scoreboard .card,.tv-controller-options .option{animation:none;transition:none}}
