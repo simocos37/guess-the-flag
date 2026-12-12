@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
 test('complete a two-player match, map review, rematch and reload',async({page})=>{
  await page.goto('/');
  await expect(page.getByRole('heading',{name:'One planet. Two big egos.'})).toBeVisible();
@@ -105,26 +106,28 @@ test('wrong multiple-choice answer compares locations',async({page})=>{
  await expect(wrong).toBeVisible();await wrong.click();await expect(page.locator('.map .wrong-marker.marker')).toBeVisible();
 });
 
-test('favicon and approved default music starts on interaction and persists controls',async({page})=>{
+test('approved arcade remix uses new URL and one persistent master audio control',async({page})=>{
  await page.goto('/');
  const href=await page.locator('link[rel=icon]').getAttribute('href');
  expect((await page.request.get(new URL(href!,page.url()).href)).ok()).toBe(true);
  await expect(page.locator('.brand-logo')).toBeVisible();
- const mp3=await page.request.get(new URL('soundtrack.mp3',page.url()).href);
+ const mp3=await page.request.get(new URL('soundtrack-f073edaa.mp3',page.url()).href);
  expect(mp3.ok()).toBe(true);
- expect((await mp3.body()).length).toBe(573740);
+ const bytes=await mp3.body();
+ expect(bytes.length).toBe(573740);
+ expect(createHash('sha256').update(bytes).digest('hex')).toBe('f073edaaa478f2b7a5bcad106b877a3b267a1fa84ae12140d192d390f07bf3bc');
+ await expect(page.locator('.top-actions .icon-button')).toHaveCount(1);
+ await expect(page.locator('#music-volume, #music-file, .music-menu')).toHaveCount(0);
  await page.getByRole('button',{name:/Quickie/}).click();
- await expect.poll(()=>page.locator('audio').evaluate(a=>{const el=a as HTMLAudioElement;return el.loop&&!el.paused&&el.currentSrc.endsWith('/soundtrack.mp3')})).toBe(true);
- await page.getByLabel('Background music').click();
- await expect(page.locator('#music-file')).toHaveCount(0);
- await page.getByRole('button',{name:'Mute music'}).click();
+ await expect.poll(()=>page.locator('audio').evaluate(a=>{const el=a as HTMLAudioElement;return el.loop&&!el.paused&&el.currentSrc.endsWith('/soundtrack-f073edaa.mp3')&&el.volume===1})).toBe(true);
+ await page.getByRole('button',{name:'Mute audio'}).click();
  await expect.poll(()=>page.locator('audio').evaluate(a=>(a as HTMLAudioElement).paused)).toBe(true);
- await page.locator('#music-volume').fill('0.5');
  await page.reload();
  await page.getByRole('button',{name:/Quickie/}).click();
  await expect.poll(()=>page.locator('audio').evaluate(a=>(a as HTMLAudioElement).paused)).toBe(true);
- await page.getByLabel('Background music').click();
- await expect(page.locator('#music-volume')).toHaveValue('0.5');
- await page.getByRole('button',{name:'Enable music'}).click();
+ await expect(page.getByRole('button',{name:'Enable audio'})).toBeVisible();
+ await page.getByRole('button',{name:'Enable audio'}).click();
  await expect.poll(()=>page.locator('audio').evaluate(a=>!(a as HTMLAudioElement).paused)).toBe(true);
+ await page.getByRole('button',{name:'IT',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Disattiva audio'})).toBeVisible();
 });

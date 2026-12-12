@@ -21,7 +21,9 @@
  let length:Length=read('length',10);
  let recent:string[]=read('recent',[]);
  let history:History[]=read('history',[]);
- let sound:boolean=read('sound',false);
+ function readAudioEnabled():boolean{try{const old=JSON.parse(localStorage.getItem('gtf-music')??'null');return read('audio-enabled',old?.enabled!==false)}catch{return read('audio-enabled',true)}}
+ let sound:boolean=readAudioEnabled();
+ $: save('audio-enabled',sound);
  let mode:'solo'|'duel'=read('mode','duel');
  let format:'choice'|'text'=read('format','choice');
  let typed='', submittedText:string|undefined, answerInput:HTMLInputElement;
@@ -39,6 +41,7 @@
  let deadline=0, left=ROUND_MS, locked=false, chosen:string|null=null, reviewPlayer:0|1=0, selectedCountry:Country|null=null;
  let timer:ReturnType<typeof setInterval>|undefined, advance:ReturnType<typeof setTimeout>|undefined;
  let audio:AudioContext|undefined;
+ $: if(!sound&&audio)void audio.suspend().catch(()=>{});
  let focusTarget:HTMLElement;
  $: q=match[turn][index];
  $: victor=winner(answers);
@@ -68,7 +71,7 @@
  function submitText(e:SubmitEvent){e.preventDefault();const raw=typed.trim();if(raw)submit(resolveCountry(raw)?.code??null,raw)}
 </script>
 
-<header class="topbar"><button class="brand" onclick={quit} aria-label="Guess the Flag home"><img class="brand-logo" src={import.meta.env.BASE_URL+'favicon.svg'} alt=""/><span>guess<span class="brand-accent">the</span>flag<span class="brand-dot">.</span></span></button><div class="top-actions"><MusicControl {lang}/><button class="icon-button" aria-label={sound?'Mute':'Enable sound'} aria-pressed={sound} onclick={()=>{sound=!sound;save('sound',sound)}}>{sound?'🔊':'🔇'}</button><div class="language" aria-label="Language"><button class:active={lang==='en'} onclick={()=>setLanguage('en')}>EN</button><button class:active={lang==='it'} onclick={()=>setLanguage('it')}>IT</button></div></div></header>
+<header class="topbar"><button class="brand" onclick={quit} aria-label="Guess the Flag home"><img class="brand-logo" src={import.meta.env.BASE_URL+'favicon.svg'} alt=""/><span>guess<span class="brand-accent">the</span>flag<span class="brand-dot">.</span></span></button><div class="top-actions"><MusicControl {lang} bind:enabled={sound}/><div class="language" aria-label="Language"><button class:active={lang==='en'} onclick={()=>setLanguage('en')}>EN</button><button class:active={lang==='it'} onclick={()=>setLanguage('it')}>IT</button></div></div></header>
 <main>
 {#if phase==='setup'}
  <section class="hero"><div><p class="eyebrow"><span class="live-dot"></span> {tr('THE LOCAL FLAG DUEL','IL DUELLO DI BANDIERE',lang)}</p><h1 bind:this={focusTarget} tabindex="-1">{tr('One planet.','Un pianeta.',lang)}<br/><span>{tr('Two big egos.','Due grandi ego.',lang)}</span></h1><p class="subtitle">{tr('The world is your playground. Your opponent is not your friend.','Il mondo è il tuo campo di gioco. Il tuo avversario non è tuo amico.',lang)}</p></div><div class="planet" aria-hidden="true"><div class="orbit"></div><span class="floating f1 fi fi-jp"></span><span class="floating f2 fi fi-br"></span><span class="floating f3 fi fi-za"></span><span class="globe">🌍<span class="mascot-eyes">• •</span></span><span class="planet-caption">{tr('NO PRESSURE.','NESSUNA PRESSIONE.',lang)}</span></div></section>
