@@ -105,22 +105,26 @@ test('wrong multiple-choice answer compares locations',async({page})=>{
  await expect(wrong).toBeVisible();await wrong.click();await expect(page.locator('.map .wrong-marker.marker')).toBeVisible();
 });
 
-test('favicon and private audio loop controls',async({page})=>{
+test('favicon and approved default music starts on interaction and persists controls',async({page})=>{
  await page.goto('/');
  const href=await page.locator('link[rel=icon]').getAttribute('href');
- const resp=await page.request.get(new URL(href!,page.url()).href);
- expect(resp.ok()).toBe(true);
+ expect((await page.request.get(new URL(href!,page.url()).href)).ok()).toBe(true);
  await expect(page.locator('.brand-logo')).toBeVisible();
- const n=8000,buf=Buffer.alloc(44+n*2);
- buf.write('RIFF',0);buf.writeUInt32LE(buf.length-8,4);buf.write('WAVEfmt ',8);buf.writeUInt32LE(16,16);buf.writeUInt16LE(1,20);buf.writeUInt16LE(1,22);buf.writeUInt32LE(8000,24);buf.writeUInt32LE(16000,28);buf.writeUInt16LE(2,32);buf.writeUInt16LE(16,34);buf.write('data',36);buf.writeUInt32LE(n*2,40);
- for(let i=0;i<n;i++)buf.writeInt16LE(Math.round(1000*Math.sin(i/8000*440*2*Math.PI)),44+i*2);
+ const mp3=await page.request.get(new URL('soundtrack.mp3',page.url()).href);
+ expect(mp3.ok()).toBe(true);
+ expect((await mp3.body()).length).toBe(286892);
+ await page.getByRole('button',{name:/Quickie/}).click();
+ await expect.poll(()=>page.locator('audio').evaluate(a=>{const el=a as HTMLAudioElement;return el.loop&&!el.paused&&el.currentSrc.endsWith('/soundtrack.mp3')})).toBe(true);
  await page.getByLabel('Background music').click();
- await page.locator('#music-file').setInputFiles({name:'test.wav',mimeType:'audio/wav',buffer:buf});
- await expect(page.getByText('test.wav')).toBeVisible();
- await expect(page.getByRole('button',{name:'Pause',exact:true})).toBeVisible();
- await expect.poll(()=>page.locator('audio').evaluate(a=>{const el=a as HTMLAudioElement;return el.loop&&!el.paused&&el.src.startsWith('blob:')})).toBe(true);
- await page.getByRole('button',{name:'Pause',exact:true}).click();
- await expect(page.getByRole('button',{name:'Play loop'})).toBeVisible();
- await page.getByRole('button',{name:'Remove',exact:true}).click();
- await expect(page.getByText('test.wav')).toHaveCount(0);
+ await expect(page.locator('#music-file')).toHaveCount(0);
+ await page.getByRole('button',{name:'Mute music'}).click();
+ await expect.poll(()=>page.locator('audio').evaluate(a=>(a as HTMLAudioElement).paused)).toBe(true);
+ await page.locator('#music-volume').fill('0.5');
+ await page.reload();
+ await page.getByRole('button',{name:/Quickie/}).click();
+ await expect.poll(()=>page.locator('audio').evaluate(a=>(a as HTMLAudioElement).paused)).toBe(true);
+ await page.getByLabel('Background music').click();
+ await expect(page.locator('#music-volume')).toHaveValue('0.5');
+ await page.getByRole('button',{name:'Enable music'}).click();
+ await expect.poll(()=>page.locator('audio').evaluate(a=>!(a as HTMLAudioElement).paused)).toBe(true);
 });
