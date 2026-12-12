@@ -118,7 +118,7 @@ test('favicon and private audio loop controls',async({page})=>{
  await page.locator('#music-file').setInputFiles({name:'test.wav',mimeType:'audio/wav',buffer:buf});
  await expect(page.getByText('test.wav')).toBeVisible();
  await expect(page.getByRole('button',{name:'Pause',exact:true})).toBeVisible();
- await expect.poll(()=>page.locator('audio').evaluate(a=>a.loop&&!a.paused&&a.src.startsWith('blob:'))).toBe(true);
+ await expect.poll(()=>page.locator('audio').evaluate(a=>{const el=a as HTMLAudioElement;return el.loop&&!el.paused&&el.src.startsWith('blob:')})).toBe(true);
  await page.getByRole('button',{name:'Pause',exact:true}).click();
  await expect(page.getByRole('button',{name:'Play loop'})).toBeVisible();
  await page.getByRole('button',{name:'Remove',exact:true}).click();
