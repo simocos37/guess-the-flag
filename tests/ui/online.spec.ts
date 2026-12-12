@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {countries,countryName} from '../../src/countries';
 test('two independent devices create, join, synchronize, reconnect and finish',async({browser,page,baseURL})=>{
  await page.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
  await page.goto('/');await page.locator('#player0').fill('Host');await page.getByRole('button',{name:/Quickie/}).click();await page.getByRole('button',{name:/Online Duel/}).click();
@@ -69,4 +70,34 @@ test('four phones share rounds, reject fifth player, reveal only after all answe
   }
   await page.getByRole('button',{name:/Demand revenge/}).click();await expect(pages[3].locator('.room-capacity')).toContainText('4/4');
  }finally{await Promise.all(contexts.map(c=>c.close()))}
+});
+
+test('host selects written answers online and guests inherit mode and synchronized scoring',async({browser,page,baseURL})=>{
+ const guestContext=await browser.newContext();
+ try{
+  const guest=await guestContext.newPage();
+  for(const p of [page,guest])await p.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
+  await page.goto('/');await page.locator('#player0').fill('Writer');await page.getByRole('button',{name:/Quickie/}).click();await page.getByRole('button',{name:/Online Duel/}).click();
+  const picker=page.getByRole('group',{name:'Answer style for new room'});
+  await picker.getByRole('button',{name:/Type it/}).click();
+  await expect(picker.getByRole('button',{name:/Type it/})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:/Create private room/}).click();await expect(page.locator('.room-code')).toBeVisible();
+  const code=await page.locator('.room-code').innerText();await expect(page.getByText('5 flags · Typed answers')).toBeVisible();
+  await guest.goto(baseURL!+'/?room='+code);await guest.locator('#online-name').fill('Guest');await guest.getByRole('button',{name:'Join room'}).click();await expect(guest.getByText('5 flags · Typed answers')).toBeVisible();
+  await page.getByRole('button',{name:'I’m ready!'}).click();await guest.getByRole('button',{name:'I’m ready!'}).click();await page.getByRole('button',{name:'Start duel'}).click();
+  for(let i=0;i<5;i++){
+   await expect(page.locator('.timer-label')).toContainText('FLAG '+(i+1)+'/5');await expect(guest.locator('.timer-label')).toContainText('FLAG '+(i+1)+'/5');
+   const flag=await page.locator('.flag-stage .flag').getAttribute('class');await expect(guest.locator('.flag-stage .flag')).toHaveAttribute('class',flag!);
+   const country=countries.find(c=>c.code===flag!.match(/fi-([a-z]{2})\b/)![1].toUpperCase())!;
+   await expect(page.locator('.option')).toHaveCount(0);await expect(guest.locator('.option')).toHaveCount(0);
+   await page.getByRole('textbox',{name:'Country name'}).fill('  '+countryName(country,'en').toUpperCase()+'  ');await page.getByRole('button',{name:'Lock in'}).click();
+   await expect(page.getByRole('textbox',{name:'Country name'})).toBeDisabled();
+   await expect(guest.getByRole('textbox',{name:'Country name'})).toBeEnabled();
+   await guest.getByRole('textbox',{name:'Country name'}).fill(i===4?'Not a country':countryName(country,'it'));await guest.getByRole('button',{name:'Lock in'}).click();
+   await expect(page.locator('.online-rivals')).toHaveCount(2);
+  }
+  await expect(page.locator('.result-hero h1')).toHaveText('Writer wins!',{timeout:10000});
+  await expect(guest.locator('.result-hero h1')).toHaveText('Writer wins!');await expect(page.locator('.podium-place').first()).toContainText('5/5');
+  await expect(page.locator('.podium-place').last()).toContainText('4/5');
+ }finally{await guestContext.close()}
 });

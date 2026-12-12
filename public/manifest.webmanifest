@@ -1,0 +1,31 @@
+{
+  "id": "/guess-the-flag/",
+  "name": "Guess the Flag",
+  "short_name": "Guess the Flag",
+  "description": "A playful flag quiz with solo, couch and online duels.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#191d35",
+  "theme_color": "#191d35",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

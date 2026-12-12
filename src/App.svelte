@@ -7,6 +7,7 @@
  import Podium from './Podium.svelte';
  import MusicControl from './MusicControl.svelte';
  import OnlineDuel from './OnlineDuel.svelte';
+ import InstallApp from './InstallApp.svelte';
  type Lang='en'|'it';
  type Player={name:string;avatar:string;color:string};
  type Phase='setup'|'ready'|'play'|'handover'|'results'|'online';
@@ -75,6 +76,7 @@
 <main>
 {#if phase==='setup'}
  <section class="hero"><div><p class="eyebrow"><span class="live-dot"></span> {tr('THE LOCAL FLAG DUEL','IL DUELLO DI BANDIERE',lang)}</p><h1 bind:this={focusTarget} tabindex="-1">{tr('One planet.','Un pianeta.',lang)}<br/><span>{tr('Two big egos.','Due grandi ego.',lang)}</span></h1><p class="subtitle">{tr('The world is your playground. Your opponent is not your friend.','Il mondo è il tuo campo di gioco. Il tuo avversario non è tuo amico.',lang)}</p></div><div class="planet" aria-hidden="true"><div class="orbit"></div><span class="floating f1 fi fi-jp"></span><span class="floating f2 fi fi-br"></span><span class="floating f3 fi fi-za"></span><span class="globe">🌍<span class="mascot-eyes">• •</span></span><span class="planet-caption">{tr('NO PRESSURE.','NESSUNA PRESSIONE.',lang)}</span></div></section>
+ <InstallApp {lang}/>
  <div class="play-modes" aria-label={tr('Play mode','Modalità di gioco',lang)}><button class:selected={mode==='duel'} aria-pressed={mode==='duel'} onclick={()=>setMode('duel')}>🛋️ <b>{tr('Couch duel','Duello locale',lang)}</b><small>{tr('Two players · one screen','Due giocatori · uno schermo',lang)}</small></button><button class:selected={mode==='solo'} aria-pressed={mode==='solo'} onclick={()=>setMode('solo')}>🧠 <b>{tr('Solo training','Allenamento solo',lang)}</b><small>{tr('Beat your own record','Batti il tuo record',lang)}</small></button></div>
  <button class="online-entry card" onclick={()=>move('online')}>🌐 <span><b>{tr('Online Duel','Duello online',lang)}</b><small>{tr('Two devices · one synchronized match','Due dispositivi · una sfida sincronizzata',lang)}</small></span> →</button>
  <div class="section-title"><span>01</span><h2>{mode==='solo'?tr('Your alter ego','Il tuo alter ego',lang):tr('Meet your rivals','Scegli i rivali',lang)}</h2><small>{mode==='solo'?tr('Just you vs Earth','Tu contro la Terra',lang):tr('Same device · take turns','Stesso dispositivo · a turni',lang)}</small></div>
