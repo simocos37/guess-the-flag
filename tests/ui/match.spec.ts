@@ -26,7 +26,7 @@ test('complete a two-player match, map review, rematch and reload',async({page})
  await expect(page.locator('.review-list button')).toHaveCount(5);
  await page.locator('.review-tabs button').nth(1).click();
  await page.locator('.review-list button').nth(1).click();
- await expect(page.locator('.marker')).toBeVisible();
+ await expect(page.locator('.marker:not(.wrong-marker)')).toBeVisible();
  await expect(page.locator('.map-label strong')).not.toBeEmpty();
  await page.getByRole('button',{name:'Revenge match'}).click();
  await page.getByRole('button',{name:/I was born ready/}).click();
@@ -85,7 +85,7 @@ test('solo typing, aliases, streak, personal best, atlas controls and persistenc
  await page.getByRole('button',{name:'Zoom in'}).click();
  await expect(page.locator('.map svg')).not.toHaveAttribute('viewBox','0 0 720 366');
  await page.getByRole('button',{name:'Locate',exact:true}).click();
- await expect(page.locator('.marker')).toBeVisible();
+ await expect(page.locator('.marker:not(.wrong-marker)')).toBeVisible();
  await page.reload();
  await expect(page.locator('.record')).toContainText('4/5');
  await expect(page.getByRole('button',{name:/Type it/})).toHaveAttribute('aria-pressed','true');
@@ -95,8 +95,8 @@ test('wrong multiple-choice answer compares locations',async({page})=>{
  await page.getByRole('button',{name:/Quickie/}).click();
  await page.getByRole('button',{name:/Let the flag wars begin/}).click();
  for(let p=0;p<2;p++){await page.getByRole('button',{name:/I was born ready/}).click();
-  for(let i=0;i<5;i++){await page.locator('.option').first().click();await page.clock.runFor(1000);}
+  for(let i=0;i<5;i++){const code=(await page.locator('.flag-stage .flag').getAttribute('class'))!.match(/fi-([a-z]{2})\b/)![1].toUpperCase();const correct=new Intl.DisplayNames(['en'],{type:'region'}).of(code);const opts=page.locator('.option');let pick=0;if((await opts.first().innerText()).includes(correct??''))pick=1;await opts.nth(pick).click();await page.clock.runFor(1000);}
  }
  const wrong=page.locator('.review-list button').filter({hasText:'You chose:'}).first();
- if(await wrong.count()){await wrong.click();await expect(page.locator('.map .wrong-marker.marker')).toBeVisible();}
+ await expect(wrong).toBeVisible();await wrong.click();await expect(page.locator('.map .wrong-marker.marker')).toBeVisible();
 });
