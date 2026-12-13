@@ -8,3 +8,7 @@ CREATE TABLE IF NOT EXISTS games (
  length INTEGER NOT NULL, completed_at INTEGER, duration_ms INTEGER
 );
 CREATE INDEX IF NOT EXISTS games_started ON games(started_at);
+CREATE TABLE IF NOT EXISTS page_opens (
+ day TEXT NOT NULL, country TEXT NOT NULL, device TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY (day,country,device)
+);
