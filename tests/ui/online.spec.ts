@@ -1,15 +1,16 @@
 import {test,expect} from '@playwright/test';
 import {countries,countryName} from '../../src/countries';
 test('two independent devices create, join, synchronize, reconnect and finish',async({browser,page,baseURL})=>{
+ const reports:Record<string,unknown>[]=[];const observe=(p:typeof page)=>p.on('request',req=>{if(req.url().endsWith('/analytics')&&req.method()==='POST')reports.push(req.postDataJSON())});observe(page);
  await page.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
- await page.goto('/');await page.locator('#player0').fill('Host');await page.getByRole('button',{name:/Quickie/}).click();await page.getByRole('button',{name:/Online Duel/}).click();
+ await page.goto('/');await page.getByRole('button',{name:'Allow analytics'}).click();await page.locator('#player0').fill('Host');await page.getByRole('button',{name:/Quickie/}).click();await page.getByRole('button',{name:/Online Duel/}).click();
  await page.getByRole('button',{name:/Create private room/}).click();
  await expect(page.locator('.room-code')).toHaveText(/^[A-Z2-9]{8}$/);
  const code=await page.locator('.room-code').innerText();
  await expect(page.locator('.qr-code')).toBeVisible();
  const guestContext=await browser.newContext();const guest=await guestContext.newPage();
  await guest.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
- await guest.goto(baseURL!+'/?room='+code);await guest.getByRole('button',{name:'Join room'}).click();
+ observe(guest);await guest.goto(baseURL!+'/?room='+code);await guest.getByRole('button',{name:'Allow analytics'}).click();await guest.getByRole('button',{name:'Join room'}).click();
  await expect(guest.locator('.room-code')).toHaveText(code);
  await page.getByRole('button',{name:'I’m ready!'}).click();await guest.getByRole('button',{name:'I’m ready!'}).click();await page.getByRole('button',{name:'Start duel'}).click();
  for(let i=0;i<5;i++){
@@ -26,6 +27,8 @@ test('two independent devices create, join, synchronize, reconnect and finish',a
  await expect(page.locator('.result-hero')).toBeVisible({timeout:10000});
  await expect(guest.locator('.result-hero')).toBeVisible();
  await expect(guest.locator('.review-list button')).toHaveCount(5);
+ await expect.poll(()=>reports.filter(r=>r.event==='game_complete').length).toBe(2);
+ const games=reports.filter(r=>r.event==='game_start'||r.event==='game_complete');expect(new Set(games.map(r=>r.matchId)).size).toBe(1);expect(games.every(r=>r.mode==='online'&&r.format==='choice')).toBe(true);
  await page.getByRole('button',{name:/Demand revenge/}).click();await expect(guest.locator('.room-code')).toHaveText(code);
  await guestContext.close();
 });
@@ -103,10 +106,12 @@ test('host selects written answers online and guests inherit mode and synchroniz
 });
 
 test('TV display is a read-only screen, not a player, and phones control synchronized text rounds',async({browser,page,baseURL})=>{
- const contexts=[];
+ const contexts=[];const reports:Record<string,unknown>[]=[];
+ const observe=(p:typeof page)=>p.on('request',req=>{if(req.url().endsWith('/analytics')&&req.method()==='POST')reports.push(req.postDataJSON())});
+ observe(page);
  try{
   await page.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
-  await page.goto('/?tv=1');
+  await page.goto('/?tv=1');await page.getByRole('button',{name:'Privacy & analytics'}).click();await page.getByRole('button',{name:'Allow analytics'}).click();
   await page.getByRole('group',{name:'Number of flags'}).getByRole('button',{name:'5',exact:true}).click();
   await page.getByRole('group',{name:'TV answer style'}).getByRole('button',{name:/Type it/}).click();
   await page.getByRole('button',{name:/Create TV room/}).click();
@@ -119,7 +124,7 @@ test('TV display is a read-only screen, not a player, and phones control synchro
   for(const name of ['Host','Guest']){
    const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});contexts.push(ctx);
    const p=await ctx.newPage();await p.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
-   await p.goto(link);await p.locator('#online-name').fill(name);await p.getByRole('button',{name:'Join room'}).click();await expect(p.locator('.room-code')).toHaveText(code);phones.push(p);
+   observe(p);await p.goto(link);await p.getByRole('button',{name:'Allow analytics'}).click();await p.locator('#online-name').fill(name);await p.getByRole('button',{name:'Join room'}).click();await expect(p.locator('.room-code')).toHaveText(code);phones.push(p);
   }
   await expect(page.getByText('2/4 players joined')).toBeVisible();
   await expect(page.getByRole('button',{name:'I’m ready!'})).toHaveCount(0);await expect(page.getByRole('button',{name:'Start duel'})).toHaveCount(0);
@@ -148,6 +153,10 @@ test('TV display is a read-only screen, not a player, and phones control synchro
   }
   await expect(page.locator('.result-hero h1')).toHaveText('Host wins!',{timeout:10000});
   await expect(page.locator('.podium-place')).toHaveCount(2);
+  await expect.poll(()=>reports.filter(r=>r.event==='game_complete').length).toBe(3);
+  const starts=reports.filter(r=>r.event==='game_start'),ends=reports.filter(r=>r.event==='game_complete');
+  expect(starts.length).toBeGreaterThanOrEqual(3);expect(new Set([...starts,...ends].map(r=>r.matchId)).size).toBe(1);
+  expect(ends.every(r=>r.mode==='tv'&&r.format==='text'&&r.length===5&&typeof r.completedAt==='number')).toBe(true);
   await expect(phones[0].locator('.review-list .fi')).toHaveCount(0);
   await expect(page.locator('.podium-place').first()).toContainText('5/5');
   await phones[0].getByRole('button',{name:/Demand revenge/}).click();await expect(page.getByText('2/4 players joined')).toBeVisible();

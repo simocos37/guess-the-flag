@@ -1,3 +1,4 @@
+import { collectAnalytics } from './analytics';
 import { DurableObject } from 'cloudflare:workers';
 import { countries, resolveCountry } from '../src/countries';
 import { generateSolo, ROUND_MS } from '../src/game';
@@ -5,8 +6,8 @@ import type { Length, Question } from '../src/game';
 type Format='choice'|'text';
 type Player={id:string;name:string;avatar:string;ready:boolean;score:number};
 type Pick={code:string|null;elapsed:number};
-type RoomState={code:string;displayToken?:string;players:Player[];length:Length;format:Format;phase:'lobby'|'round'|'reveal'|'finished';questions:Question[];index:number;deadline:number;picks:Record<string,Pick>;history:{code:string;options:string[];picks:Record<string,Pick>}[];expires:number};
-type Env={ROOMS:DurableObjectNamespace<Room>};
+type RoomState={matchId?:string;startedAt?:number;completedAt?:number;code:string;displayToken?:string;players:Player[];length:Length;format:Format;phase:'lobby'|'round'|'reveal'|'finished';questions:Question[];index:number;deadline:number;picks:Record<string,Pick>;history:{code:string;options:string[];picks:Record<string,Pick>}[];expires:number};
+type Env={ROOMS:DurableObjectNamespace<Room>;ANALYTICS?:D1Database};
 const TTL=30*60_000, REVEAL=3500;
 const avatars=['🦊','🐸','🦁','🐙','🐧','🦖','👽','🐨','🤠','🐝','🦥','🐲'];
 const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -22,7 +23,7 @@ export default {async fetch(request:Request,env:Env){
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
  
  let response:Response;
- if(request.method==='POST'&&u.pathname==='/rooms'){
+ if(request.method==='POST'&&u.pathname==='/analytics'){response=await collectAnalytics(request,env.ANALYTICS)}else if(request.method==='POST'&&u.pathname==='/rooms'){
   const raw=await request.text();if(raw.length>1024)return json({error:'Request too large'},413);
   let code:string;let attempt=0;
   do{code=randomCode();response=await env.ROOMS.getByName(code).fetch(new Request('https://room/create',{method:'POST',body:raw,headers:{'Content-Type':'application/json','X-Room-Code':code}}));}while(response.status===409&&++attempt<3);
@@ -42,12 +43,12 @@ export class Room extends DurableObject<Env>{
  private async commit(){if(!this.state)return;await this.ctx.storage.put('room',this.state);await this.ctx.storage.setAlarm(Math.min(this.state.expires,this.state.deadline||Infinity));this.broadcast()}
  private snapshot(id:string){
   const s=this.state!,q=s.questions[s.index];const reveal=s.phase==='reveal'||s.phase==='finished';
-  return {type:'state',code:s.code,tvMode:!!s.displayToken,you:s.players.findIndex(p=>p.id===id),players:s.players.map((p,i)=>({name:p.name,avatar:p.avatar,ready:p.ready,score:p.score,answered:!!s.picks[p.id],online:this.ctx.getWebSockets(p.id).length>0})),length:s.length,format:s.format,phase:s.phase,index:s.index,deadline:s.deadline,serverNow:Date.now(),question:q?{code:q.country.code,options:s.format==='choice'?q.options.map(c=>c.code):[],level:q.country.level}:null,yourPick:s.picks[id]??null,round:reveal&&q?{correct:q.country.code,picks:s.players.map(p=>s.picks[p.id]??null)}:null,history:s.phase==='finished'?s.history.map(h=>({code:h.code,options:h.options,picks:s.players.map(p=>h.picks[p.id]??null)})):[]};
+  return {type:'state',code:s.code,tvMode:!!s.displayToken,matchId:s.matchId,startedAt:s.startedAt,completedAt:s.completedAt,you:s.players.findIndex(p=>p.id===id),players:s.players.map((p,i)=>({name:p.name,avatar:p.avatar,ready:p.ready,score:p.score,answered:!!s.picks[p.id],online:this.ctx.getWebSockets(p.id).length>0})),length:s.length,format:s.format,phase:s.phase,index:s.index,deadline:s.deadline,serverNow:Date.now(),question:q?{code:q.country.code,options:s.format==='choice'?q.options.map(c=>c.code):[],level:q.country.level}:null,yourPick:s.picks[id]??null,round:reveal&&q?{correct:q.country.code,picks:s.players.map(p=>s.picks[p.id]??null)}:null,history:s.phase==='finished'?s.history.map(h=>({code:h.code,options:h.options,picks:s.players.map(p=>h.picks[p.id]??null)})):[]};
  }
  private broadcast(){for(const ws of this.ctx.getWebSockets()){const id=ws.deserializeAttachment() as string;if(!this.state||(id!==this.state.displayToken&&!this.state.players.some(p=>p.id===id)))continue;try{ws.send(JSON.stringify(this.snapshot(id)))}catch{}}}
  private async progress(){const s=this.state;if(!s)return;const now=Date.now();if(now>=s.expires){for(const ws of this.ctx.getWebSockets())try{ws.close(1000,'Room expired')}catch{};this.state=undefined;await this.ctx.storage.deleteAll();await this.ctx.storage.deleteAlarm();return}
  if(s.phase==='round'&&(now>=s.deadline||s.players.every(p=>s.picks[p.id]))){const q=s.questions[s.index];for(const p of s.players){s.picks[p.id]??={code:null,elapsed:ROUND_MS};if(s.picks[p.id].code===q.country.code)p.score++}s.history.push({code:q.country.code,options:q.options.map(c=>c.code),picks:{...s.picks}});s.phase='reveal';s.deadline=now+REVEAL;await this.commit()}
- else if(s.phase==='reveal'&&now>=s.deadline){if(s.index+1>=s.length){s.phase='finished';s.deadline=0}else{s.index++;s.picks={};s.phase='round';s.deadline=now+ROUND_MS}await this.commit()}
+ else if(s.phase==='reveal'&&now>=s.deadline){if(s.index+1>=s.length){s.phase='finished';s.completedAt=now;s.deadline=0}else{s.index++;s.picks={};s.phase='round';s.deadline=now+ROUND_MS}await this.commit()}
  }
  async alarm(){await this.progress();if(this.state)await this.ctx.storage.setAlarm(Math.min(this.state.expires,this.state.deadline||Infinity))}
  async fetch(request:Request){
@@ -74,9 +75,9 @@ export class Room extends DurableObject<Env>{
   await this.progress();const s=this.state;if(!s)return;const id=ws.deserializeAttachment() as string,p=s.players.find(x=>x.id===id);if(!p)return;
   let m:any;try{m=JSON.parse(message)}catch{return}
   if(m.type==='ready'&&s.phase==='lobby'){p.ready=!!m.ready;await this.commit();return}
-  if(m.type==='start'&&id===s.players[0].id&&s.phase==='lobby'&&s.players.length>=2&&s.players.length<=4&&s.players.every(p=>p.ready&&this.ctx.getWebSockets(p.id).length>0)){s.questions=generateSolo(countries,s.length)[0];s.phase='round';s.deadline=Date.now()+ROUND_MS;await this.commit();return}
+  if(m.type==='start'&&id===s.players[0].id&&s.phase==='lobby'&&s.players.length>=2&&s.players.length<=4&&s.players.every(p=>p.ready&&this.ctx.getWebSockets(p.id).length>0)){s.questions=generateSolo(countries,s.length)[0];s.phase='round';s.matchId=crypto.randomUUID();s.startedAt=Date.now();s.completedAt=undefined;s.deadline=s.startedAt+ROUND_MS;await this.commit();return}
   if(m.type==='answer'&&s.phase==='round'&&m.index===s.index&&!s.picks[id]&&Date.now()<s.deadline){const q=s.questions[s.index];const code=s.format==='text'?(typeof m.value==='string'?resolveCountry(m.value.slice(0,100))?.code??null:null):q.options.some(c=>c.code===m.value)?m.value:null;s.picks[id]={code,elapsed:Math.max(0,ROUND_MS-(s.deadline-Date.now()))};await this.commit();await this.progress();return}
-  if(m.type==='rematch'&&id===s.players[0].id&&s.phase==='finished'){s.phase='lobby';s.players.forEach(p=>{p.ready=false;p.score=0});s.questions=[];s.history=[];s.picks={};s.index=0;s.deadline=0;s.expires=Date.now()+TTL;await this.commit()}
+  if(m.type==='rematch'&&id===s.players[0].id&&s.phase==='finished'){s.phase='lobby';s.matchId=undefined;s.startedAt=undefined;s.completedAt=undefined;s.players.forEach(p=>{p.ready=false;p.score=0});s.questions=[];s.history=[];s.picks={};s.index=0;s.deadline=0;s.expires=Date.now()+TTL;await this.commit()}
  }
  webSocketClose(){this.broadcast()}
  webSocketError(){this.broadcast()}

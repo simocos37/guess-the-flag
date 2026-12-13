@@ -1,0 +1,40 @@
+import {test,expect} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+test('analytics is optional, captures a completed solo game and stops after opt-out',async({page})=>{
+ const events:Record<string,unknown>[]=[];
+ const base='http://127.0.0.1:8787';
+ await page.route('**/online-config.json',route=>route.fulfill({json:{api:base}}));
+ page.on('request',req=>{if(req.url()===base+'/analytics'&&req.method()==='POST')events.push(req.postDataJSON())});
+ const waitEvent=(event:string)=>page.waitForResponse(r=>r.url()===base+'/analytics'&&r.request().method()==='POST'&&r.request().postDataJSON().event===event);
+ await page.goto('/');
+ await expect(page.getByRole('button',{name:'Allow analytics'})).toBeVisible();
+ expect(events).toHaveLength(0);
+ await page.getByRole('button',{name:'No thanks'}).click();await page.reload();
+ await expect(page.getByRole('button',{name:'Allow analytics'})).toHaveCount(0);expect(events).toHaveLength(0);
+ await page.getByRole('button',{name:'Privacy & analytics'}).click();
+ const visit=waitEvent('visit');await page.getByRole('button',{name:'Allow analytics'}).click();expect((await visit).status()).toBe(204);
+ await page.getByRole('button',{name:/Solo training/}).click();await page.getByRole('button',{name:/Quickie/}).click();
+ await page.getByRole('button',{name:/Let the flag wars begin/}).click();
+ const start=waitEvent('game_start');await page.getByRole('button',{name:/I was born ready/}).click();expect((await start).status()).toBe(204);
+ for(let i=0;i<5;i++){await expect(page.locator('.turn-info small')).toHaveText(new RegExp('FLAG '+(i+1)+' / 5'));await page.locator('.option').first().click();if(i===4){const complete=waitEvent('game_complete');await page.getByRole('button',{name:'Next →'}).click();expect((await complete).status()).toBe(204)}else await page.getByRole('button',{name:'Next →'}).click()}
+ const started=events.find(x=>x.event==='game_start')!,completed=events.find(x=>x.event==='game_complete')!;
+ expect(started.mode).toBe('solo');expect(started.format).toBe('choice');expect(started.length).toBe(5);expect(completed.matchId).toBe(started.matchId);expect(started.visitor).toBeUndefined();expect(completed.visitor).toBeUndefined();
+ await page.getByRole('button',{name:'Privacy & analytics'}).click();
+ const forget=waitEvent('forget');await page.getByRole('button',{name:'Disable analytics'}).click();expect((await forget).status()).toBe(204);
+ await page.reload();await expect(page.getByRole('button',{name:'Allow analytics'})).toHaveCount(0);
+ expect(events.filter(x=>x.event==='visit')).toHaveLength(1);
+});
+test('analytics endpoint validates input and accepts idempotent events',async({request})=>{
+ const endpoint='http://127.0.0.1:8787/analytics',headers={Origin:'http://127.0.0.1:4173'};
+ const send=(data:unknown)=>request.post(endpoint,{headers,data});
+ expect((await send({event:'visit',visitor:'not-an-id',device:'mobile'})).status()).toBe(400);
+ expect((await send({event:'visit',visitor:randomUUID(),device:'invalid'})).status()).toBe(400);
+ const visitor=randomUUID();const visit={event:'visit',visitor,device:'mobile'};
+ expect((await send(visit)).status()).toBe(204);expect((await send(visit)).status()).toBe(204);
+ const m={matchId:randomUUID(),startedAt:Date.now()-1000,mode:'tv',format:'text',length:5};
+ expect((await send({...m,event:'game_start'})).status()).toBe(204);expect((await send({...m,event:'game_start'})).status()).toBe(204);
+ expect((await send({...m,event:'game_complete',completedAt:Date.now()})).status()).toBe(204);
+ expect((await send({...m,event:'game_complete',completedAt:Date.now()})).status()).toBe(204);
+ expect((await send({event:'forget',visitor})).status()).toBe(204);
+ expect((await request.post(endpoint,{headers:{Origin:'https://example.com'},data:visit})).status()).toBe(403);
+});
