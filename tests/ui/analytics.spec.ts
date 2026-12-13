@@ -1,32 +1,42 @@
 import {test,expect} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
-test('analytics is optional, captures a completed solo game and stops after opt-out',async({page})=>{
- const events:Record<string,unknown>[]=[];
- const base='http://127.0.0.1:8787';
+test('basic analytics is banner-free, has no browser identifier, tracks a complete game and respects opt-out',async({page})=>{
+ const events:Record<string,unknown>[]=[];const base='http://127.0.0.1:8787';
  await page.route('**/online-config.json',route=>route.fulfill({json:{api:base}}));
  page.on('request',req=>{if(req.url()===base+'/analytics'&&req.method()==='POST')events.push(req.postDataJSON())});
  const waitEvent=(event:string)=>page.waitForResponse(r=>r.url()===base+'/analytics'&&r.request().method()==='POST'&&r.request().postDataJSON().event===event);
- await page.goto('/');
- await expect(page.getByRole('button',{name:'Allow analytics'})).toBeVisible();
- expect(events).toHaveLength(0);
- await page.getByRole('button',{name:'No thanks'}).click();await page.reload();
- await expect(page.getByRole('button',{name:'Allow analytics'})).toHaveCount(0);expect(events).toHaveLength(0);
- await page.getByRole('button',{name:'Privacy & analytics'}).click();
- const visit=waitEvent('visit');await page.getByRole('button',{name:'Allow analytics'}).click();expect((await visit).status()).toBe(204);
+ const opened=waitEvent('page_open');await page.goto('/');expect((await opened).status()).toBe(204);
+ await expect(page.getByRole('button',{name:'Enable extra statistics'})).toHaveCount(0);
+ expect(events).toEqual([{event:'page_open'}]);
+ expect(await page.evaluate(()=>localStorage.getItem('gtf-analytics-browser'))).toBeNull();
  await page.getByRole('button',{name:/Solo training/}).click();await page.getByRole('button',{name:/Quickie/}).click();
  await page.getByRole('button',{name:/Let the flag wars begin/}).click();
  const start=waitEvent('game_start');await page.getByRole('button',{name:/I was born ready/}).click();expect((await start).status()).toBe(204);
  for(let i=0;i<5;i++){await expect(page.locator('.turn-info small')).toHaveText(new RegExp('FLAG '+(i+1)+' / 5'));await page.locator('.option').first().click();if(i===4){const complete=waitEvent('game_complete');await page.getByRole('button',{name:'Next →'}).click();expect((await complete).status()).toBe(204)}else await page.getByRole('button',{name:'Next →'}).click()}
  const started=events.find(x=>x.event==='game_start')!,completed=events.find(x=>x.event==='game_complete')!;
  expect(started.mode).toBe('solo');expect(started.format).toBe('choice');expect(started.length).toBe(5);expect(completed.matchId).toBe(started.matchId);expect(started.visitor).toBeUndefined();expect(completed.visitor).toBeUndefined();
+ expect(await page.evaluate(()=>localStorage.getItem('gtf-analytics-browser'))).toBeNull();
+ await page.getByRole('button',{name:'Privacy & analytics'}).click();
+ const visit=waitEvent('visit');await page.getByRole('button',{name:'Enable extra statistics'}).click();expect((await visit).status()).toBe(204);
+ expect(await page.evaluate(()=>localStorage.getItem('gtf-analytics-browser'))).toMatch(/^[a-f0-9-]{36}$/);
  await page.getByRole('button',{name:'Privacy & analytics'}).click();
  const forget=waitEvent('forget');await page.getByRole('button',{name:'Disable analytics'}).click();expect((await forget).status()).toBe(204);
- await page.reload();await expect(page.getByRole('button',{name:'Allow analytics'})).toHaveCount(0);
- expect(events.filter(x=>x.event==='visit')).toHaveLength(1);
+ expect(await page.evaluate(()=>localStorage.getItem('gtf-analytics-browser'))).toBeNull();
+ const before=events.length;await page.reload();await expect(page.getByRole('heading',{name:'One planet. Two big egos.'})).toBeVisible();
+ await page.getByRole('button',{name:/Quickie/}).click();await page.getByRole('button',{name:/Let the flag wars begin/}).click();await page.getByRole('button',{name:/I was born ready/}).click();
+ expect(events).toHaveLength(before);
+});
+test('existing declined analytics preference is preserved',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('gtf-analytics-preference','no'));
+ await page.route('**/online-config.json',route=>route.fulfill({json:{api:'http://127.0.0.1:8787'}}));
+ let calls=0;page.on('request',r=>{if(r.url().endsWith('/analytics')&&r.method()==='POST')calls++});
+ await page.goto('/');await page.getByRole('button',{name:'Privacy & analytics'}).click();await expect(page.getByText('Statistics disabled',{exact:true})).toBeVisible();expect(calls).toBe(0);
 });
 test('analytics endpoint validates input and accepts idempotent events',async({request})=>{
  const endpoint='http://127.0.0.1:8787/analytics',headers={Origin:'http://127.0.0.1:4173'};
  const send=(data:unknown)=>request.post(endpoint,{headers,data});
+ expect((await send({event:'page_open'})).status()).toBe(204);
+ expect((await send({event:'page_open',visitor:randomUUID()})).status()).toBe(400);
  expect((await send({event:'visit',visitor:'not-an-id',device:'mobile'})).status()).toBe(400);
  expect((await send({event:'visit',visitor:randomUUID(),device:'invalid'})).status()).toBe(400);
  const visitor=randomUUID();const visit={event:'visit',visitor,device:'mobile'};
