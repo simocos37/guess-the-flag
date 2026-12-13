@@ -18,5 +18,12 @@
         "Room"
       ]
     }
+  ],
+  "d1_databases": [
+    {
+      "binding": "ANALYTICS",
+      "database_name": "guess-the-flag-analytics",
+      "database_id": "19b80976-ea31-4968-9ef0-60cba875bdac"
+    }
   ]
 }

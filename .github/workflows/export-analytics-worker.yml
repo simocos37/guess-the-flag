@@ -1,0 +1,27 @@
+name: Export analytics Worker
+on:
+  push:
+    branches: [feature/usage-analytics]
+    paths: [.github/workflows/export-analytics-worker.yml, worker/index.ts, worker/analytics.ts, wrangler.jsonc]
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run worker:check
+      - run: |
+          test -f .worker-build/index.js
+          git switch -c deployment/analytics-worker-bundle
+          mkdir -p deployment
+          cp .worker-build/index.js deployment/worker.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deployment/worker.js
+          git commit -m "Export TV Worker bundle"
+          git push origin deployment/analytics-worker-bundle

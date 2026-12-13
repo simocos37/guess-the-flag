@@ -40,3 +40,9 @@
 .tv-scoreboard small{overflow-wrap:anywhere}
 @keyframes tv-lock-pop{0%{transform:scale(.97)}60%{transform:scale(1.025)}100%{transform:scale(1)}}
 @media(prefers-reduced-motion:reduce){.tv-scoreboard .card,.tv-controller-options .option{animation:none;transition:none}}
+
+.analytics-choice{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px;margin:12px 0}
+.analytics-choice p{display:grid;gap:4px;margin:0;font-size:14px}.analytics-choice small{font-size:12px;color:var(--muted)}
+.analytics-choice>div{display:flex;align-items:center;gap:8px;flex-shrink:0}.analytics-choice button{font-size:12px}
+.analytics-privacy{max-width:680px;margin:16px auto;padding:18px;line-height:1.55}.analytics-privacy h2{margin:0;font-size:19px}.analytics-privacy p{color:var(--muted);font-size:14px}
+@media(max-width:600px){.analytics-choice{align-items:flex-start;flex-direction:column;gap:8px}.analytics-choice>div{flex-wrap:wrap}}
